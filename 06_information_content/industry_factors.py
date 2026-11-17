@@ -4,12 +4,11 @@
 
 The 332 stocks are grouped into 14 industries; each industry factor is the **cross-sectional equal-weighted average of
 the stock LVs within the industry**, added to HAR and evaluated out of sample. This gives an interpretable
-counterpart to the statistical factors: the finance factor performs closest to VF1, and the oil factor, like VF3, at long horizons.
+counterpart to the statistical factors: the finance factor is compared with VF1 and the oil factor with VF3.
 
 Industry factors are daily means of the stock LVs within each industry; they involve no estimated parameters and are computed once on the full sample.
 
-The sample ends in 2014, as in the paper; adjust with ``--end-year``. The HAR benchmark is re-estimated
-over the same period.
+The full 2004–2016 sample is used, so the HAR benchmark is the one of Table 4.
 
 p-values are two-sided.
 
@@ -19,7 +18,7 @@ The "MSPE-adj" column is the mean of the Clark–West adjusted loss differential
 Usage
 -----
     python 06_information_content/industry_factors.py
-    python 06_information_content/industry_factors.py --end-year 2016
+    python 06_information_content/industry_factors.py -H 22
 """
 
 from __future__ import annotations
@@ -78,11 +77,9 @@ def industry_groups(columns: list[str]) -> dict[str, list[str]]:
     return groups
 
 
-def run_horizon(horizon: int, window_years: int, end_year: int) -> pd.DataFrame:
+def run_horizon(horizon: int, window_years: int) -> pd.DataFrame:
     """Out-of-sample performance of the 14 industry factors at one horizon."""
     X, Y = load_panel(horizon=horizon)
-    mask = X.index.year <= end_year
-    X, Y = X[mask], Y[mask]
 
     benchmark = rolling_ols_forecast(X[HAR_COLS], Y, window_years, name="HAR")
     actual = Y.reindex(benchmark.index)
@@ -145,15 +142,14 @@ def main() -> None:
     ap.add_argument("-H", "--horizons", type=int, nargs="+", default=list(HORIZONS),
                     choices=list(HORIZONS), help="forecast horizons in days, default 1 5 22")
     ap.add_argument("-w", "--window", type=int, default=5, help="estimation window in years, default 5")
-    ap.add_argument("--end-year", type=int, default=2014, help="last year of the sample, default 2014")
     args = ap.parse_args()
 
     ensure_output_dirs()
     frames = []
 
     for h in args.horizons:
-        print(f"\n=== horizon={h}d  industry factors (≤{args.end_year}) " + "=" * 22)
-        frames.append(run_horizon(h, args.window, args.end_year))
+        print(f"\n=== horizon={h}d  industry factors " + "=" * 30)
+        frames.append(run_horizon(h, args.window))
 
     path = TABLES_DIR / "table12_industry_factors.csv"
     pd.concat(frames, ignore_index=True).to_csv(path, index=False)
