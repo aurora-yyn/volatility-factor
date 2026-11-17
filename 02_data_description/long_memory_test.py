@@ -8,7 +8,7 @@ Three estimators are computed for market LV and for the 4 PCA / 4 sPCA factors:
 - Local Whittle estimate of d (Robinson, 1995)
 - Hurst exponent from R/S analysis
 
-The sample ends in 2014; factors are extracted on the full sample.
+Factors are extracted on the full sample.
 
 Usage
 -----
@@ -41,9 +41,6 @@ OUTPUT_PAPER_CSV = TABLES_DIR / "long_memory_table2_paper_format.csv"
 # LaTeX table rows
 OUTPUT_LATEX_ROWS = TABLES_DIR / "long_memory_table2_rows.tex"
 
-# Sample range (≤2014, the in-sample period of the paper)
-SAMPLE_END_YEAR = 2014
-
 # Number of factors
 N_FACTORS = 4
 
@@ -60,10 +57,9 @@ def prepare_data():
         VF1-VF4   — the 4 PCA factors
         sVF1-sVF4 — the 4 sPCA factors
     """
-    # Load data (already on the LV = log(RV²) scale) and truncate at the last sample year
+    # Load data (already on the LV = log(RV²) scale)
     X, Y = load_panel(horizon=1)
-    keep = X.index.year <= SAMPLE_END_YEAR
-    X, Y = X[keep], Y[keep].to_frame()
+    Y = Y.to_frame()
 
     # The three fixed HAR regressors
     fixed_cols = HAR_COLS

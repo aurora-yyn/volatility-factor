@@ -5,12 +5,9 @@
 For each of the 9 series (LV + VF1–4 + sVF1–4), the autocorrelation and partial autocorrelation functions up to lag 50
 are plotted with 95% confidence bands. Layout as in the paper: 3 variables per row, each with an ACF and a PACF panel.
 
-The sample ends in 2014, as in the paper; adjust with ``--end-year``.
-
 Usage
 -----
     python 02_data_description/acf_pacf_plot.py
-    python 02_data_description/acf_pacf_plot.py --end-year 2016
 """
 
 from __future__ import annotations
@@ -41,11 +38,9 @@ plt.rcParams["font.family"] = "Times New Roman"
 plt.rcParams["axes.unicode_minus"] = False
 
 
-def build_panel(end_year: int) -> pd.DataFrame:
-    """LV + 8 factors in the paper's order. Factors are extracted on the truncated sample."""
+def build_panel() -> pd.DataFrame:
+    """LV + 8 factors in the paper's order. Factors are extracted on the full sample."""
     X, Y = load_panel(horizon=1)
-    mask = X.index.year <= end_year
-    X, Y = X[mask], Y[mask]
 
     vf, svf = extract_full_sample_factors(X, Y)
     return pd.concat([X["RV_1Day"].rename("LV"), vf, svf], axis=1)
@@ -88,15 +83,12 @@ def main() -> None:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    ap.add_argument("--end-year", type=int, default=2014,
-                    help="last year of the sample, default 2014")
-    args = ap.parse_args()
+    ap.parse_args()
 
     ensure_output_dirs()
-    panel = build_panel(args.end_year)
+    panel = build_panel()
 
-    suffix = "" if args.end_year == 2014 else f"_to{args.end_year}"
-    path = FIGURES_DIR / f"figure1_acf_pacf{suffix}.png"
+    path = FIGURES_DIR / "figure1_acf_pacf.png"
     plot_grid(panel, path)
 
     print(f"{len(panel.columns)} series, lags={MAX_LAGS}, "
