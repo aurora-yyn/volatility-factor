@@ -9,11 +9,16 @@ import pytest
 from volfactor.io import (
     HAR_COLS,
     load_actual_lv,
+    load_component_panel,
     load_industry_map,
     load_panel,
+    read_component_panel,
     stock_columns,
     to_log_variance,
 )
+
+#: The five realized partial variance panels of §6.3
+PARTIAL = ["extreme_neg", "moderate_neg", "neutral", "moderate_pos", "extreme_pos"]
 
 
 def test_panel_shape(panel):
@@ -63,3 +68,22 @@ def test_industry_map_covers_all_stocks(panel):
     assert len(ind) == 332
     assert ind["industry"].nunique() == 14
     assert set(ind["ticker"]) == set(stock_columns(X))
+
+
+def test_partial_variances_sum_to_total_variance():
+    """The five realized partial variances (§6.3) add up to good + bad volatility (§6.2), stock by stock."""
+    total = sum(read_component_panel(c, replace_zeros=False) for c in PARTIAL)
+    reference = read_component_panel("good") + read_component_panel("bad")
+
+    assert total.shape == reference.shape == (3273, 332)
+    np.testing.assert_allclose(total, reference, rtol=1e-8)
+
+
+@pytest.mark.parametrize("component,n_stocks", [("extreme_neg", 332), ("neutral", 319)])
+def test_partial_variance_panel(component, n_stocks):
+    """Zeros are replaced before taking logs; a stock that is zero throughout is left out of the panel."""
+    X, Y = load_component_panel(component, horizon=1)
+
+    assert len(X) == len(Y) == 3251
+    assert len(stock_columns(X)) == n_stocks
+    assert np.isfinite(X.to_numpy()).all()

@@ -112,9 +112,6 @@ def rolling_factor_forecast(
     n_factors: int = N_FACTORS,
     use_correlation: bool = False,
     extra: pd.DataFrame | None = None,
-    base_cols: list[str] | None = None,
-    factor_cols: list[str] | None = None,
-    beta_on_fitted: bool = False,
 ) -> pd.DataFrame:
     """Rolling out-of-sample forecasts of HAR + one volatility factor.
 
@@ -126,6 +123,9 @@ def rolling_factor_forecast(
 
     Parameters
     ----------
+    X
+        Columns ``HAR_COLS`` plus the panel from which the factors are extracted (the
+        332 stocks in the main analysis, a volatility component of the stocks in §6).
     method
         ``"pca"`` -> VF1…VF4; ``"spca"`` -> sVF1…sVF4 (residual scaled PCA).
     use_correlation
@@ -135,17 +135,6 @@ def rolling_factor_forecast(
         Additional regressors (same index as ``X``) added for every factor. Used for
         benchmark 2 in §5.3 — VIX / EPU / SKEW are controlled for on top of HAR before
         asking whether the factors add information.
-    base_cols
-        Fixed regressors, also used as the baseline for the sPCA residuals. Default
-        ``HAR_COLS``. §6.3 passes ``HAR_COLS + [current partial variance component]``:
-        its baseline is "HAR + this component", and the factors explain the residual.
-    factor_cols
-        Columns fed into the PCA. Default: all columns of ``X`` other than
-        ``base_cols`` (the 332 stocks in the main analysis). §6.3 uses 5 columns
-        (the other 4 partial variance components + ``RV_final``).
-    beta_on_fitted
-        The sPCA β specification of §6.3, used only for Table 16.
-        See :func:`~volfactor.factors.extract_spca_residual`.
 
     Returns
     -------
@@ -157,13 +146,10 @@ def rolling_factor_forecast(
     Factors are extracted once per window, followed by one regression per factor.
     """
     window = DAYS_PER_YEAR * window_years
-    base_cols = base_cols or HAR_COLS
-    stocks = factor_cols if factor_cols is not None else [
-        c for c in X.columns if c not in base_cols
-    ]
+    stocks = [c for c in X.columns if c not in HAR_COLS]
     prefix = "VF" if method == "pca" else "sVF"
 
-    base = X[base_cols].to_numpy()
+    base = X[HAR_COLS].to_numpy()
     if extra is not None:
         base = np.column_stack([base, extra.reindex(X.index).to_numpy()])
     y = Y.to_numpy()
@@ -181,10 +167,9 @@ def rolling_factor_forecast(
             )
         else:
             F_train, F_test = extract_spca_residual(
-                X_train[base_cols + stocks], Y.iloc[i:j],
-                X_test[base_cols + stocks], base_cols, n_factors, prefix,
+                X_train[HAR_COLS + stocks], Y.iloc[i:j],
+                X_test[HAR_COLS + stocks], HAR_COLS, n_factors, prefix,
                 use_correlation=use_correlation,
-                beta_on_fitted=beta_on_fitted,
             )
 
         f_tr, f_te = F_train.to_numpy(), F_test.to_numpy()

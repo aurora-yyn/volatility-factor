@@ -14,15 +14,13 @@ Run from the repository root:
 
 ```bash
 python 07_extensions/component_factors.py
-python 07_extensions/partial_variance_factors.py
+python 07_extensions/partial_variance_factors.py --jobs 4
 python 07_extensions/component_robustness.py --jobs 4
 python 07_extensions/component_factor_counts.py
 python 07_extensions/component_summary_statistics.py
 ```
 
-`component_robustness.py` runs 27 rolling-forecast combinations; `--jobs` sets the number of parallel
-processes (default 1).
-
-`partial_variance_factors.py` requires `04_out_of_sample/build_predictions.py` to be run first.
+`partial_variance_factors.py` and `component_robustness.py` run 15 and 27 rolling-forecast combinations;
+`--jobs` sets the number of parallel processes (default 1).
 
 Results are written to `outputs/tables/` and `outputs/figures/`.

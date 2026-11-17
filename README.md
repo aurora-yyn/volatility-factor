@@ -11,15 +11,15 @@ The package reproduces all tables and figures in the main text and in the Append
 
 | | |
 |---|---|
-| Assembled | 9 October 2026; updated 22 October 2026 |
+| Assembled | 9 October 2026; updated 17 November 2026 |
 | Prepared by | Yining Yun |
 | Contact | Bin Wu (corresponding author), bin.w@ustc.edu.cn |
 
 ## Special requirements
 
 **None.** The code runs on a standard laptop: no GPU, cluster, or parallel computing setup is needed,
-and 16 GB of RAM is sufficient (step 25 runs four processes in parallel on the local machine). The full
-pipeline takes about 3.5 hours; see
+and 16 GB of RAM is sufficient (steps 22 and 25 run four processes in parallel on the local machine). The full
+pipeline takes about 4 hours; see
 [Expected runtime](#expected-runtime). There are no manual steps.
 
 ## Computing environment
@@ -72,7 +72,7 @@ All realized volatilities (RV) are annualized. CSV files are plain text; `.csv.g
 | `decomposition/continuous_rv.csv.gz`, `jump_rv.csv.gz` | Continuous and jump components of the stocks' RV (§6.1) |
 | `decomposition/continuous_rv_tau{4,4.5,5.5,6}.csv.gz`, `jump_rv_tau{4,4.5,5.5,6}.csv.gz` | The same components for jump-test thresholds τ = 4, 4.5, 5.5 and 6, 2004–2014 (Appendix C); the files without a suffix use τ = 5 |
 | `decomposition/good_rv.csv.gz`, `bad_rv.csv.gz` | Upside and downside realized variances of the stocks (§6.2) |
-| `decomposition/partial_rv.csv.gz` | Five realized partial variances of the S&P 500 index (§6.3) |
+| `decomposition/extreme_neg_rv.csv.gz`, `moderate_neg_rv.csv.gz`, `neutral_rv.csv.gz`, `moderate_pos_rv.csv.gz`, `extreme_pos_rv.csv.gz` | Realized partial variances of the stocks' RV, one file per return category (§6.3) |
 
 ### Sources
 
@@ -88,13 +88,14 @@ All realized volatilities (RV) are annualized. CSV files are plain text; `.csv.g
 The files in `data/raw/` are daily series constructed from 5-minute returns between 9:35 and 16:00
 (77 returns per day). The realized volatility is defined in §2.1 and §3.1 of the paper, the
 continuous / jump and good / bad decompositions in §6.1 and §6.2, and the realized partial variances in
-§6.3. The code reproduces all results starting from these daily series; the construction of the daily
+§6.3 (the return categories are bounded by the quantiles of each stock's 5-minute returns over the full
+sample). The code reproduces all results starting from these daily series; the construction of the daily
 series from the high-frequency returns is not part of this package.
 
 ### Intermediary datasets
 
 `04_out_of_sample/build_predictions.py` generates the rolling out-of-sample forecasts in
-`outputs/predictions/w{4,5,6}_h{1,5,22}.csv` (about 50 minutes), which are inputs to Tables 4, 5, 7–10, 16
+`outputs/predictions/w{4,5,6}_h{1,5,22}.csv` (about 50 minutes), which are inputs to Tables 4, 5, 7–10
 and Figures 5, 6. `05_robustness/correlation_matrix_factors.py` generates `outputs/predictions/w5_h{1,5,22}_corr.csv`.
 These files are included in the package, so the scripts that read them can be run directly without
 regenerating them. All other outputs (`outputs/tables/`, `outputs/figures/`) are also included for comparison
@@ -170,7 +171,7 @@ intermediary forecasts produced in step 1.
 | 19 | Figure 7; Figures B.9, B.10, F.13–F.16 | `06_information_content/factor_loadings_plot.py` | < 1 min |
 | 20 | Table G.27 | `06_information_content/standalone_predictors.py` | < 1 min |
 | 21 | Tables 14, 15 | `07_extensions/component_factors.py` | ~54 min |
-| 22 | Table 16 † | `07_extensions/partial_variance_factors.py` | ~4 min |
+| 22 | Table 16 | `07_extensions/partial_variance_factors.py --jobs 4` | ~28 min |
 | 23 | Figure 3 | `02_data_description/sector_composition_plot.py` | < 1 min |
 | 24 | Figures E.11, E.12 | `07_extensions/component_factor_counts.py` | ~4 min |
 | 25 | Tables C.19–C.22, D.23 | `07_extensions/component_robustness.py --jobs 4` | ~37 min |
@@ -181,8 +182,8 @@ The MCS p-values in Tables 7 and 8 are computed by block bootstrap with a fixed 
 
 ## Expected runtime
 
-On the machine described above, the full pipeline (`python run_all.py`) takes about 3.5 hours. Runtimes vary with the machine.
-Most of the time is spent in steps 1, 12, 18, 21 and 25; all other steps finish within a few minutes.
+On the machine described above, the full pipeline (`python run_all.py`) takes about 4 hours. Runtimes vary with the machine.
+Most of the time is spent in steps 1, 12, 18, 21, 22 and 25; all other steps finish within a few minutes.
 Because the intermediary forecasts are included, all steps except 1 can be run directly.
 
 ## Licence

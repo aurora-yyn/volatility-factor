@@ -64,17 +64,19 @@ PREFIXES = {
 
 
 def run_one(component: str, horizon: int, window_years: int, end_year: int | None,
-            eval_end: int | None = -1, **panel_kwargs):
+            eval_end: int | None = -1, prefixes: tuple[str, str] | None = None, **panel_kwargs):
     """Out-of-sample performance of the 8 factor models for one (component, horizon) pair.
 
-    ``eval_end=-1`` uses the evaluation window of :data:`COMPONENTS`; ``panel_kwargs``
-    (``tau``, ``shift``, ``replace_zeros``) select the panel variants of Appendices C and D.
+    ``eval_end=-1`` uses the evaluation window of :data:`COMPONENTS`; ``prefixes`` are the
+    row labels of the PCA / sPCA factors (default: :data:`PREFIXES` of the component);
+    ``panel_kwargs`` (``tau``, ``shift``, ``replace_zeros``) select the panel variants of
+    Appendices C and D.
     """
     X, Y = load_component_panel(component, horizon=horizon, end_year=end_year, **panel_kwargs)
 
     benchmark = rolling_ols_forecast(X[HAR_COLS], Y, window_years, name="HAR")
 
-    pca_prefix, spca_prefix = PREFIXES[component]
+    pca_prefix, spca_prefix = prefixes or PREFIXES[component]
     preds = pd.concat(
         [
             rolling_factor_forecast(X, Y, "pca", window_years, N_FACTORS),

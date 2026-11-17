@@ -65,6 +65,20 @@ def test_scaling_betas_match_sklearn_loop(train_window):
     np.testing.assert_allclose(fast, slow, rtol=1e-10)
 
 
+def test_scaling_betas_constant_column(train_window):
+    """A column that is constant over the window gets β = 0; the other columns are unaffected."""
+    X, Y = train_window
+    stocks = stock_columns(X)[:5]
+    resid = har_residuals(X, Y)
+
+    panel = X[stocks].copy()
+    panel[stocks[2]] = -17.0
+    beta = scaling_betas(panel, resid)
+
+    assert beta[2] == 0.0
+    np.testing.assert_array_equal(np.delete(beta, 2), np.delete(scaling_betas(X[stocks], resid), 2))
+
+
 def test_har_residuals_are_orthogonal_to_design(train_window):
     """Residuals must be orthogonal to the HAR design matrix — the OLS first-order condition."""
     X, Y = train_window

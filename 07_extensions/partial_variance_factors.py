@@ -1,9 +1,10 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Table 16 — out-of-sample performance of the five realized partial variance components (§6.3).
+"""Table 16 — factors extracted from the realized partial variances of the stocks (§6.3).
 
-The daily realized variance of the S&P 500 is split into five parts by quantiles of the high-frequency returns
-(Bollerslev et al., 2022); each part forms one panel:
+Each stock's realized variance is split into five realized partial variances by quantile ranges of its
+high-frequency returns (Bollerslev et al., 2022). Every range gives one panel of the 332 stocks and one
+panel of the table:
 
     Panel A  RV_ExtremeNeg    < 10th percentile   extreme negative returns
     Panel B  RV_ModerateNeg   10th – 40th
@@ -11,139 +12,130 @@ The daily realized variance of the S&P 500 is split into five parts by quantiles
     Panel D  RV_ModeratePos   60th – 90th
     Panel E  RV_ExtremePos    > 90th              extreme positive returns
 
-The model is "HAR + this component + one factor"::
-
-    LV_{t,t+h} = HAR_t + γ · C_t + β · F_{k,t} + ε
-
-where C is the current component and F_k is the k-th principal component extracted from **the other four components + RV_final**.
+Factors are extracted from each panel as in Tables 14 / 15: four PCA factors (PVF1–PVF4) and four sPCA
+factors (PsVF1–PsVF4), added to HAR one at a time and evaluated against the HAR benchmark of Table 4.
 
 Setup
 -----
-1. PCA on 5 columns: the other 4 partial variance components and ``RV_final``.
-2. X and Y are ``log(RV)``; forecasts are multiplied by 2 before evaluation against the ``log(RV²)`` benchmark.
-3. The HAR benchmark is taken from ``outputs/predictions/w5_h{h}.csv``, as in Table 4.
-4. The evaluation window ends in 2014.
-5. The "MSPE-adj" column reports the Clark–West statistic; p-values are two-sided.
+1. Panels are logged after zeros are replaced by the smallest non-zero value of the stock's series; a stock
+   whose partial variance is zero throughout is left out of the panel (``COMPONENTS`` in ``volfactor.io``).
+2. Full 2004–2016 sample.
+3. Table 16 reports the Clark–West statistic (``cw_stat``); p-values are two-sided.
 
 Usage
 -----
     python 07_extensions/partial_variance_factors.py
+    python 07_extensions/partial_variance_factors.py --jobs 4          # four combinations at a time
     python 07_extensions/partial_variance_factors.py -c RV_Neutral -H 1
-    python 07_extensions/partial_variance_factors.py --resume     # continue from existing results
+    python 07_extensions/partial_variance_factors.py --resume          # continue from existing results
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
+import os
 import sys
 import time
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import numpy as np
 import pandas as pd
 
-from volfactor.evaluation import clark_west, oos_r2, significance_stars
-from volfactor.forecast import rolling_factor_forecast
-from volfactor.io import HAR_COLS, PARTIAL_COMPONENTS, load_partial_variance_panel
-from volfactor.paths import PREDICTIONS_DIR, TABLES_DIR, ensure_output_dirs
+from component_factors import run_one
+from volfactor.paths import TABLES_DIR, ensure_output_dirs
 
 HORIZONS = (1, 5, 22)
-N_FACTORS = 4
 
-#: Factor to convert forecasts from log(RV) to log(RV²): log(RV²) = 2·log(RV).
-LOG_VARIANCE_SCALE = 2.0
+#: Panel of Table 16 -> key of the partial variance panel in ``volfactor.io.COMPONENTS``
+PANELS = {
+    "RV_ExtremeNeg": "extreme_neg",
+    "RV_ModerateNeg": "moderate_neg",
+    "RV_Neutral": "neutral",
+    "RV_ModeratePos": "moderate_pos",
+    "RV_ExtremePos": "extreme_pos",
+}
 
-#: Last year of the evaluation window (forecasts are generated on the full 2004–2016 sample).
-EVAL_END_YEAR = 2014
+#: Row labels of Table 16: PCA factors PVF1–PVF4, sPCA factors PsVF1–PsVF4
+PREFIXES = ("PVF", "PsVF")
 
-
-def _benchmark(horizon: int) -> tuple[pd.Series, pd.Series]:
-    """HAR benchmark and realized values of the main analysis (both on the log(RV²) scale)."""
-    path = PREDICTIONS_DIR / f"w5_h{horizon}.csv"
-    if not path.exists():
-        raise FileNotFoundError(
-            f"{path} is missing; run 04_out_of_sample/build_predictions.py -w 5 -H {horizon} first"
-        )
-    d = pd.read_csv(path, parse_dates=["date"]).set_index("date")
-    return d["HAR"], d["actual"]
+OUTPUT = TABLES_DIR / "table16_partial_variances.csv"
 
 
-def run_one(component: str, horizon: int, window_years: int) -> pd.DataFrame:
-    """Out-of-sample performance of the 8 factor models for one (component, horizon) pair."""
-    X, Y, pca_cols = load_partial_variance_panel(component, horizon=horizon)
-    base_cols = HAR_COLS + [component]
-
-    preds = pd.concat(
-        [
-            rolling_factor_forecast(X, Y, m, window_years, N_FACTORS,
-                                    base_cols=base_cols, factor_cols=pca_cols,
-                                    beta_on_fitted=True)
-            for m in ("pca", "spca")
-        ],
-        axis=1,
-    )
-    preds *= LOG_VARIANCE_SCALE
-
-    benchmark, actual = _benchmark(horizon)
-    idx = preds.index.intersection(benchmark.index)
-    idx = idx[idx.year <= EVAL_END_YEAR]
-    preds, benchmark, actual = preds.reindex(idx), benchmark.reindex(idx), actual.reindex(idx)
-
-    rows = []
-    for col in preds.columns:
-        pred = preds[col]
-        r2 = oos_r2(actual, pred, benchmark) * 100
-        cw, pval = clark_west(actual, pred, benchmark, two_sided=True)
-        # VF1 -> PVF1, sVF1 -> PsVF1 (row labels of Table 16)
-        label = f"PsVF{col[3:]}" if col.startswith("sVF") else f"PVF{col[2:]}"
-        rows.append({
-            "component": component, "horizon": horizon, "model": f"HAR-{label}",
-            "oos_r2": r2, "cw_stat": cw, "cw_pvalue": pval,
-            "stars": significance_stars(pval),
-        })
-        print(f"    HAR-{label:<7s} R2={r2:8.3f}{significance_stars(pval):<3s}"
-              f" CW={cw:7.2f}  p={pval:.3f}")
-
-    return pd.DataFrame(rows)
+def run_task(task: tuple, window_years: int) -> tuple[tuple, pd.DataFrame, str]:
+    """Run one (panel, horizon) combination; returns its rows and the printed output."""
+    panel, h = task
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        frame = run_one(PANELS[panel], h, window_years, end_year=-1, prefixes=PREFIXES)
+    frame["component"] = panel
+    return task, frame, buf.getvalue()
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    ap.add_argument("-c", "--components", nargs="+", default=list(PARTIAL_COMPONENTS),
-                    choices=list(PARTIAL_COMPONENTS), help="partial variance components, default: all five")
+    ap.add_argument("-c", "--components", nargs="+", default=list(PANELS),
+                    choices=list(PANELS), help="partial variance panels, default: all five")
     ap.add_argument("-H", "--horizons", type=int, nargs="+", default=list(HORIZONS),
                     choices=list(HORIZONS), help="forecast horizons in days, default 1 5 22")
     ap.add_argument("-w", "--window", type=int, default=5, help="estimation window in years, default 5")
+    ap.add_argument("--jobs", type=int, default=1,
+                    help="number of combinations run in parallel, default 1")
     ap.add_argument("--resume", action="store_true",
                     help="continue from existing results, skipping completed combinations")
     args = ap.parse_args()
 
     ensure_output_dirs()
-    path = TABLES_DIR / "table16_partial_variances.csv"
 
+    # Results are saved after each combination, so an interrupted run can be continued with --resume.
     frames, done = [], set()
-    if args.resume and path.exists():
-        prev = pd.read_csv(path)
+    if args.resume and OUTPUT.exists():
+        prev = pd.read_csv(OUTPUT)
         frames.append(prev)
         done = set(zip(prev["component"], prev["horizon"]))
-        print(f"Continuing {path.name}: {len(done)} combinations already done")
+        print(f"Continuing {OUTPUT.name}: {len(done)} combinations already done")
 
-    for component in args.components:
-        for h in args.horizons:
-            if (component, h) in done:
-                print(f"\n=== {component} / horizon={h}d — already done, skipped")
-                continue
+    todo = [(p, h) for p in args.components for h in args.horizons if (p, h) not in done]
+    print(f"{len(todo)} combinations to run, {args.jobs} at a time\n")
+
+    def save(task, frame, text, seconds):
+        panel, h = task
+        print(f"=== {panel} / horizon={h}d ({seconds:.0f}s) " + "=" * 30)
+        print(text, end="")
+        frames.append(frame)
+        pd.concat(frames, ignore_index=True).to_csv(OUTPUT, index=False)
+        sys.stdout.flush()
+
+    t_all = time.time()
+    if args.jobs <= 1:
+        for task in todo:
             t0 = time.time()
-            print(f"\n=== {component} / horizon={h}d " + "=" * 30)
-            frames.append(run_one(component, h, args.window))
-            pd.concat(frames, ignore_index=True).to_csv(path, index=False)
-            print(f"  ({time.time() - t0:.0f}s, saved to {path.name})")
+            save(*run_task(task, args.window), time.time() - t0)
+    else:
+        # One BLAS thread per worker, so that the workers do not compete for cores
+        for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+            os.environ[var] = "1"
+        with ProcessPoolExecutor(max_workers=args.jobs) as pool:
+            futures = {pool.submit(run_task, task, args.window): time.time() for task in todo}
+            for fut in as_completed(futures):
+                save(*fut.result(), time.time() - futures[fut])
 
-    print(f"\n-> {path}")
+    if frames:
+        # Rows in the order of the table: Panels A–E, horizons 1 / 5 / 22
+        table = pd.concat(frames, ignore_index=True)
+        order = {panel: i for i, panel in enumerate(PANELS)}
+        table = table.sort_values(
+            ["component", "horizon"], key=lambda s: s.map(order) if s.name == "component" else s,
+            kind="stable",
+        )
+        table.to_csv(OUTPUT, index=False)
+        print(f"-> {OUTPUT}")
+    print(f"\nTotal time {(time.time() - t_all) / 60:.1f} minutes")
 
 
 if __name__ == "__main__":

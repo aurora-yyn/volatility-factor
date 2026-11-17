@@ -173,10 +173,17 @@ def scaling_betas(X_train: pd.DataFrame, residuals: np.ndarray) -> np.ndarray:
 
     The closed form β = cov(x, r) / var(x) is computed for all stocks at once and is
     numerically equivalent to column-by-column OLS (see tests/test_factors.py).
+
+    A column that is constant over the window has no slope and is given β = 0, so that
+    it does not enter the scaled panel. This occurs in the neutral partial variance panel
+    of §6.3, where a stock can have no return in the category for a whole window.
     """
-    xc = X_train.to_numpy() - X_train.to_numpy().mean(axis=0)
+    x = X_train.to_numpy()
+    xc = x - x.mean(axis=0)
     rc = residuals.ravel() - residuals.mean()
-    return (xc * rc[:, None]).sum(axis=0) / (xc ** 2).sum(axis=0)
+    constant = x.max(axis=0) == x.min(axis=0)
+    slope = (xc * rc[:, None]).sum(axis=0) / np.where(constant, 1.0, (xc ** 2).sum(axis=0))
+    return np.where(constant, 0.0, slope)
 
 
 def har_residuals(
@@ -199,7 +206,6 @@ def extract_spca_residual(
     prefix: str = "sVF",
     align_signs: bool = True,
     use_correlation: bool = False,
-    beta_on_fitted: bool = False,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Residual scaled-PCA volatility factors (sVF, §2.2.2).
 
@@ -226,20 +232,12 @@ def extract_spca_residual(
     β is estimated on the training window only and then applied to ``X_apply``. This
     involves **no look-ahead**: β uses information from the training period only, and
     X_{n,t} is observable at time t.
-
-    ``beta_on_fitted=True`` is the β specification of §6.3 (Table 16): β is obtained by
-    regressing the HAR fitted values on each column, with the sign reversed. Only
-    Table 16 uses it; all other sections use the default branch.
     """
     har_cols = har_cols or HAR_COLS
     stocks = [c for c in X_train.columns if c not in har_cols]
 
     resid = har_residuals(X_train, Y_train, har_cols)
-    if beta_on_fitted:
-        # §6.3 specification: regress on the HAR fitted values, sign reversed (see Notes).
-        beta = scaling_betas(X_train[stocks], -(Y_train.to_numpy() - resid))
-    else:
-        beta = scaling_betas(X_train[stocks], resid)
+    beta = scaling_betas(X_train[stocks], resid)
 
     scaled_train = X_train[stocks] * beta
     scaled_apply = X_apply[stocks] * beta

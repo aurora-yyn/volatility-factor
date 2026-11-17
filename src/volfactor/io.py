@@ -75,18 +75,22 @@ def stock_columns(X: pd.DataFrame) -> list[str]:
     return [c for c in X.columns if c not in HAR_COLS]
 
 
-#: The four volatility decompositions used in the §6 extensions.
+#: The volatility decompositions used in the §6 extensions. Every entry is a panel of
+#: the 332 stocks stored in ``data/raw/decomposition/{component}_rv.csv.gz``.
 #:
 #: - ``shift``: constant added before taking logs. About 93% of the cells in the jump
 #:   panel are zero (no jump on most trading days) and the continuous panel also has
 #:   zeros, so the paper uses ``log(1 + x)`` for these two; the good / bad panels have
 #:   no zeros (minimum about 1e-4) and are logged directly.
+#: - ``replace_zeros``: zeros are replaced by the smallest non-zero value of the stock's
+#:   series before taking logs (default False). Used for the realized partial variances
+#:   of §6.3, which can be zero on a given day.
 #: - ``data_end``: last year of the **panel**; affects the rolling windows and the
 #:   number of forecasts.
 #: - ``eval_end``: last year of the **evaluation window**; only affects which period
 #:   enters the R² computation.
 #:
-#: The §6.1 panel ends in 2014; §6.2 uses the full sample.
+#: The §6.1 panel ends in 2014; §6.2 and §6.3 use the full sample.
 COMPONENTS = {
     "continuous": {
         "shift": 1.0, "data_end": 2014, "eval_end": None,
@@ -104,6 +108,28 @@ COMPONENTS = {
         "shift": 0.0, "data_end": None, "eval_end": None,
         "desc": "Downside (bad) volatility from negative returns (§6.2; factors BVF / BsVF)",
     },
+    # The five realized partial variances of §6.3 (Bollerslev et al., 2022): each stock's
+    # squared high-frequency returns are summed by quantile range of its return distribution.
+    "extreme_neg": {
+        "shift": 0.0, "replace_zeros": True, "data_end": None, "eval_end": None,
+        "desc": "Partial variance of extreme negative returns, below the 10th percentile (§6.3)",
+    },
+    "moderate_neg": {
+        "shift": 0.0, "replace_zeros": True, "data_end": None, "eval_end": None,
+        "desc": "Partial variance of moderate negative returns, 10th–40th percentile (§6.3)",
+    },
+    "neutral": {
+        "shift": 0.0, "replace_zeros": True, "data_end": None, "eval_end": None,
+        "desc": "Partial variance of neutral returns, 40th–60th percentile (§6.3)",
+    },
+    "moderate_pos": {
+        "shift": 0.0, "replace_zeros": True, "data_end": None, "eval_end": None,
+        "desc": "Partial variance of moderate positive returns, 60th–90th percentile (§6.3)",
+    },
+    "extreme_pos": {
+        "shift": 0.0, "replace_zeros": True, "data_end": None, "eval_end": None,
+        "desc": "Partial variance of extreme positive returns, above the 90th percentile (§6.3)",
+    },
 }
 
 
@@ -118,7 +144,7 @@ def read_component_panel(
     tau: float = 5,
     end_year: int | None = -1,
     shift: float | None = None,
-    replace_zeros: bool = False,
+    replace_zeros: bool | None = None,
 ) -> pd.DataFrame:
     """Stock panel of one volatility component before taking logs (§6, Appendices C, D, F).
 
@@ -135,8 +161,9 @@ def read_component_panel(
         Constant added to the panel; ``None`` uses the component's ``shift``.
     replace_zeros
         If True, zeros in each column are replaced by the smallest non-zero value of
-        that column before ``shift`` is added (used with ``shift=0`` for ``log(CC)``,
-        Appendix D).
+        that column before ``shift`` is added, and a column that is zero throughout is
+        left out. ``None`` uses the component's setting (True for the partial variances
+        of §6.3); Appendix D passes True with ``shift=0`` for ``log(CC)``.
 
     Returns
     -------
@@ -157,6 +184,8 @@ def read_component_panel(
         end_year = spec["data_end"]
     if shift is None:
         shift = spec["shift"]
+    if replace_zeros is None:
+        replace_zeros = spec.get("replace_zeros", False)
 
     name = f"{component}_rv.csv.gz" if tau == 5 else f"{component}_rv_tau{tau:g}.csv.gz"
     panel = (
@@ -168,7 +197,8 @@ def read_component_panel(
         panel = panel[panel.index.year <= end_year]
 
     if replace_zeros:
-        smallest = panel.where(panel != 0).min()
+        smallest = panel.where(panel != 0).min().dropna()
+        panel = panel[smallest.index]
         panel = panel.mask(panel == 0, smallest, axis=1)
 
     return panel + shift
@@ -180,7 +210,7 @@ def load_component_panel(
     end_year: int | None = -1,
     tau: float = 5,
     shift: float | None = None,
-    replace_zeros: bool = False,
+    replace_zeros: bool | None = None,
 ) -> tuple[pd.DataFrame, pd.Series]:
     """Load the panel and target for one volatility component, on the LV scale (§6).
 
@@ -236,64 +266,6 @@ def load_component_panel(
 
     stocks = [c for c in panel.columns if c in joined.columns]
     return np.log(joined[HAR_COLS + stocks]), np.log(target)
-
-
-#: The five realized partial variance components of §6.3, split by quantiles of the
-#: high-frequency returns (Bollerslev et al., 2022). Order matches Panels A–E of Table 16.
-PARTIAL_COMPONENTS = [
-    "RV_ExtremeNeg",    # < 10th percentile — extreme negative returns
-    "RV_ModerateNeg",   # 10th – 40th
-    "RV_Neutral",       # 40th – 60th
-    "RV_ModeratePos",   # 60th – 90th
-    "RV_ExtremePos",    # > 90th — extreme positive returns
-]
-
-
-def load_partial_variance_panel(
-    component: str, horizon: Horizon = 1
-) -> tuple[pd.DataFrame, pd.Series, list[str]]:
-    """Load the panel and target for one partial variance component (§6.3, Table 16).
-
-    Setup of this section:
-
-    1. Market RV enters as ``log(RV)`` (standard-deviation scale). At evaluation the
-       forecasts are multiplied by 2 to be compared with the ``log(RV²)`` benchmark.
-    2. The PCA input is the other 4 partial variance components plus ``RV_final``
-       (5 columns), from which 4 principal components are extracted.
-    3. The full 2004–2016 sample is used.
-
-    Returns
-    -------
-    (X, Y, pca_cols)
-        X has columns ``HAR_COLS`` + the current component + ``pca_cols``, all logged;
-        Y is ``log(RV_{h}Day.shift(-h))`` on the standard-deviation scale;
-        ``pca_cols`` are the columns fed into the PCA for this component.
-    """
-    if component not in PARTIAL_COMPONENTS:
-        raise KeyError(
-            f"unknown partial variance component {component!r}; "
-            f"choose from {PARTIAL_COMPONENTS}"
-        )
-
-    panel = (
-        pd.read_csv(RAW_DIR / "decomposition" / "partial_rv.csv.gz",
-                    parse_dates=["Datetime"])
-        .rename(columns={"Datetime": "Date"})
-        .set_index("Date")
-    )
-
-    market = load_market_rv()          # not squared, and RV_final is kept
-    target_col = {1: "RV_1Day", 5: "RV_5Day", 22: "RV_22Day"}[horizon]
-
-    joined = panel.join(market, how="inner").dropna()
-    target = joined[target_col].shift(-horizon).dropna()
-    joined = joined.loc[target.index]
-
-    # PCA input: the other 4 partial variance components + RV_final; the current
-    # component goes into the fixed regressors
-    pca_cols = [c for c in panel.columns if c != component] + ["RV_final"]
-    X = np.log(joined[HAR_COLS + [component] + pca_cols])
-    return X, np.log(target), pca_cols
 
 
 def load_market_rv() -> pd.DataFrame:
