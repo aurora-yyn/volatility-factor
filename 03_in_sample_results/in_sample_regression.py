@@ -6,7 +6,8 @@ Each volatility factor is added **separately** to the HAR model and estimated on
 
     LV_{t,t+h} = c + β₁·RV_1Day + β₂·RV_5Day + β₃·RV_22Day + β_F·F_t + ε
 
-The factor coefficient β_F, its t-statistic and the model R² are reported, with plain HAR as the benchmark row.
+The factor coefficient β_F, its Newey–West t-statistic and the model R² are reported, with plain HAR as the
+benchmark row. The Newey–West standard errors use a lag length equal to the forecast horizon h.
 Factors are extracted on the full sample (in-sample analysis), unlike the rolling windows of §4.2.
 
 Usage
@@ -33,10 +34,12 @@ HORIZONS = (1, 5, 22)
 FACTORS = ["VF1", "VF2", "VF3", "VF4", "sVF1", "sVF2", "sVF3", "sVF4"]
 
 
-def fit_one(Y: pd.Series, design: pd.DataFrame, factor: str | None) -> dict:
+def fit_one(Y: pd.Series, design: pd.DataFrame, factor: str | None, horizon: int) -> dict:
     """Fit HAR (factor=None) or HAR + one factor and return the statistics of the factor."""
     cols = HAR_COLS + ([factor] if factor else [])
-    res = sm.OLS(Y, sm.add_constant(design[cols])).fit()
+    res = sm.OLS(Y, sm.add_constant(design[cols])).fit(
+        cov_type="HAC", cov_kwds={"maxlags": horizon}
+    )
 
     row = {
         "model": f"HAR-{factor}" if factor else "HAR",
@@ -62,7 +65,7 @@ def main() -> None:
         vf, svf = extract_full_sample_factors(X, Y)
         design = pd.concat([X[HAR_COLS], vf, svf], axis=1)
 
-        rows = [fit_one(Y, design, None)] + [fit_one(Y, design, f) for f in FACTORS]
+        rows = [fit_one(Y, design, None, h)] + [fit_one(Y, design, f, h) for f in FACTORS]
         frame = pd.DataFrame(rows)
         frame.insert(0, "horizon", h)
         out.append(frame)
