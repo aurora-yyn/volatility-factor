@@ -83,7 +83,7 @@ def run_one(component: str, horizon: int, window_years: int, end_year: int | Non
         axis=1,
     )
 
-    # The evaluation window is set by eval_end in COMPONENTS (§6.2 ends in 2014).
+    # The evaluation window is set by eval_end in COMPONENTS.
     if eval_end == -1:
         eval_end = COMPONENTS[component]["eval_end"]
     idx = benchmark.index

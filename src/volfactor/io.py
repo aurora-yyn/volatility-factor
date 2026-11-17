@@ -86,8 +86,7 @@ def stock_columns(X: pd.DataFrame) -> list[str]:
 #: - ``eval_end``: last year of the **evaluation window**; only affects which period
 #:   enters the R² computation.
 #:
-#: The §6.1 panel ends in 2014; §6.2 generates forecasts on the full sample and
-#: evaluates them up to 2014.
+#: The §6.1 panel ends in 2014; §6.2 uses the full sample.
 COMPONENTS = {
     "continuous": {
         "shift": 1.0, "data_end": 2014, "eval_end": None,
@@ -98,11 +97,11 @@ COMPONENTS = {
         "desc": "Jump component (RV − BPV): sudden events (§6.1; factors JVF / JsVF)",
     },
     "good": {
-        "shift": 0.0, "data_end": None, "eval_end": 2014,
+        "shift": 0.0, "data_end": None, "eval_end": None,
         "desc": "Upside (good) volatility from positive returns (§6.2; factors GVF / GsVF)",
     },
     "bad": {
-        "shift": 0.0, "data_end": None, "eval_end": 2014,
+        "shift": 0.0, "data_end": None, "eval_end": None,
         "desc": "Downside (bad) volatility from negative returns (§6.2; factors BVF / BsVF)",
     },
 }
