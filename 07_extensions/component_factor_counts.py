@@ -17,7 +17,7 @@ E.12       (a) BVF  (b) GVF         bad / good, PCA
 
 Specification
 -------------
-- Sample 2004–2014, 5-year rolling windows (1,260 observations), γ = 0.30 (critical value 1.30).
+- Full 2004–2016 sample, 5-year rolling windows (1,260 observations), γ = 0.30 (critical value 1.30).
 - Panels as in §6: ``log(1 + x)`` for the continuous and jump components, ``log(x)`` for the good and bad
   components (these two panels contain no zeros); see ``COMPONENTS`` in ``volfactor.io``.
 - sPCA scaling coefficients β_n are obtained by regressing the target LV (1-day horizon) directly on each
@@ -51,7 +51,6 @@ from volfactor.forecast import DAYS_PER_YEAR
 from volfactor.io import load_component_panel, stock_columns
 from volfactor.paths import FIGURES_DIR, TABLES_DIR, ensure_output_dirs
 
-END_YEAR = 2014
 WINDOW_YEARS = 5
 
 #: (component, method) -> (figure file, panel label); order follows the panels of Figures E.11 / E.12
@@ -70,7 +69,7 @@ COMPONENT_ORDER = ["continuous", "jump", "bad", "good"]
 
 def rolling_counts(component: str, gamma: float) -> pd.DataFrame:
     """Number of PCA and sPCA factors of one component for every rolling window."""
-    X, Y = load_component_panel(component, horizon=1, end_year=END_YEAR)
+    X, Y = load_component_panel(component, horizon=1)
     stocks = X[stock_columns(X)]
     if not np.isfinite(stocks.to_numpy()).all():
         raise ValueError(f"{component}: the logged panel contains non-finite values")

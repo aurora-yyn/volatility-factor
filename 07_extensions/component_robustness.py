@@ -9,12 +9,12 @@ Appendix C — jump-test threshold τ
 ----------------------------------
 The split of each stock's RV into a continuous and a jump component depends on the threshold τ of the jump
 test. Table 14 uses τ = 5; Tables C.19–C.22 use τ = 4, 4.5, 5.5 and 6 (panels ``{component}_rv_tau{τ}.csv.gz``,
-2004–2014, transformed with ``log(1 + x)`` as in Table 14).
+transformed with ``log(1 + x)`` as in Table 14).
 
 Appendix D — ``log(CC)`` instead of ``log(1 + CC)``
 ---------------------------------------------------
 Table D.23 extracts the continuous factors from ``log(CC)`` (τ = 5, zeros replaced by the smallest non-zero
-value of the column) over the full 2004–2016 sample, so that the results are comparable with Table 4.
+value of the column), so that the results are comparable with Table 4.
 
 Output columns
 --------------
@@ -75,10 +75,10 @@ def run_task(task: tuple, window_years: int) -> tuple[tuple, pd.DataFrame, str]:
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         if part == "C":
-            # Same specification as Table 14: log(1 + x), panel and evaluation up to 2014
+            # Same specification as Table 14: log(1 + x)
             frame = run_one(comp, h, window_years, end_year=-1, tau=tau)
         else:
-            # log(CC): no shift, zeros replaced, full 2004–2016 sample
+            # log(CC): no shift, zeros replaced
             frame = run_one(comp, h, window_years, end_year=None, eval_end=None,
                             tau=5, shift=0.0, replace_zeros=True)
     frame.insert(0, "tau", tau)

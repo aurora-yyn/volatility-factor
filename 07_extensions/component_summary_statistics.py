@@ -8,9 +8,9 @@ standard deviation, quantiles, skewness and (excess) kurtosis.
 =========== ====================================== ========================= =====================
 Table        Factors                                 Panel                      Sample
 =========== ====================================== ========================= =====================
-F.24         JVF / JsVF, τ = 4, 4.5, 5, 5.5, 6        jump, ``log(1 + x)``        2004–2014
-F.25         CVF / CsVF, τ = 4, 4.5, 5, 5.5, 6        continuous, ``log(1 + x)``  2004–2014
-F.26         GVF / GsVF, BVF / BsVF                   good / bad, ``log(x)``      2004–2014
+F.24         JVF / JsVF, τ = 4, 4.5, 5, 5.5, 6        jump, ``log(1 + x)``        2004–2016
+F.25         CVF / CsVF, τ = 4, 4.5, 5, 5.5, 6        continuous, ``log(1 + x)``  2004–2016
+F.26         GVF / GsVF, BVF / BsVF                   good / bad, ``log(x)``      2004–2016
 =========== ====================================== ========================= =====================
 
 Specification
@@ -42,8 +42,6 @@ from scipy.stats import kurtosis, skew
 from volfactor.factors import N_FACTORS, extract_pca, extract_spca_residual
 from volfactor.io import TAUS, load_component_panel, read_component_panel
 from volfactor.paths import TABLES_DIR, ensure_output_dirs
-
-END_YEAR = 2014
 
 #: Component -> (table id, PCA factor prefix, sPCA factor prefix)
 SPECS = {
@@ -78,10 +76,10 @@ def component_factors(component: str, tau: float) -> pd.DataFrame:
     """Full-sample PCA and sPCA factors of one component panel, oriented by :func:`orient`."""
     _, pca_prefix, spca_prefix = SPECS[component]
 
-    panel = np.log(read_component_panel(component, tau=tau, end_year=END_YEAR))
+    panel = np.log(read_component_panel(component, tau=tau))
     vf, _ = extract_pca(panel, panel, N_FACTORS, prefix=pca_prefix, align_signs=False)
 
-    X, Y = load_component_panel(component, horizon=1, end_year=END_YEAR, tau=tau)
+    X, Y = load_component_panel(component, horizon=1, tau=tau)
     svf, _ = extract_spca_residual(X, Y, X, n_factors=N_FACTORS, prefix=spca_prefix,
                                    align_signs=False)
 

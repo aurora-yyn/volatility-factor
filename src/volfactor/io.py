@@ -90,14 +90,14 @@ def stock_columns(X: pd.DataFrame) -> list[str]:
 #: - ``eval_end``: last year of the **evaluation window**; only affects which period
 #:   enters the R² computation.
 #:
-#: The §6.1 panel ends in 2014; §6.2 and §6.3 use the full sample.
+#: All panels of §6 use the full sample.
 COMPONENTS = {
     "continuous": {
-        "shift": 1.0, "data_end": 2014, "eval_end": None,
+        "shift": 1.0, "data_end": None, "eval_end": None,
         "desc": "Continuous component (BPV): smooth everyday variation (§6.1; factors CVF / CsVF)",
     },
     "jump": {
-        "shift": 1.0, "data_end": 2014, "eval_end": None,
+        "shift": 1.0, "data_end": None, "eval_end": None,
         "desc": "Jump component (RV − BPV): sudden events (§6.1; factors JVF / JsVF)",
     },
     "good": {
@@ -134,7 +134,7 @@ COMPONENTS = {
 
 
 #: Thresholds τ of the jump test (Appendix C). τ = 5 is the main specification
-#: (Table 14); the panels for the other values cover 2004–2014 and are stored as
+#: (Table 14); the panels for the other values are stored as
 #: ``{component}_rv_tau{τ}.csv.gz``.
 TAUS = (4, 4.5, 5, 5.5, 6)
 

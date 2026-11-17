@@ -13,10 +13,10 @@ Figure      Panel                                          Factors              
 7           total realized volatility, LV = log(RV²)       VF1, VF3                top 50
 B.9         total realized volatility, LV = log(RV²)       VF2, VF4                top 50
 B.10        total realized volatility, LV = log(RV²)       VF1–VF4                 all 332
-F.13        jump component, log(1 + x), 2004–2014          JVF1–JVF4               all 332
-F.14        continuous component, log(1 + x), 2004–2014    CVF1–CVF4               all 332
-F.15        bad volatility, log(1 + x), 2004–2014          BVF1–BVF4               all 332
-F.16        good volatility, log(1 + x), 2004–2014         GVF1–GVF4               all 332
+F.13        jump component, log(1 + x)                     JVF1–JVF4               all 332
+F.14        continuous component, log(1 + x)               CVF1–CVF4               all 332
+F.15        bad volatility, log(1 + x)                     BVF1–BVF4               all 332
+F.16        good volatility, log(1 + x)                    GVF1–GVF4               all 332
 ========== ============================================= ======================= =========
 
 Plot settings
@@ -29,7 +29,7 @@ Plot settings
   see :func:`display_loadings`).
 - The 14 industries have fixed colours, and the legend lists all industries (even those not in a panel).
 - The component panels are those of §6 (τ = 5 for the jump / continuous split). The loading figures of
-  Appendix F apply ``log(1 + x)`` to all four component panels over 2004–2014.
+  Appendix F apply ``log(1 + x)`` to all four component panels.
 
 Usage
 -----
@@ -57,9 +57,6 @@ from volfactor.io import COMPONENTS, load_component_panel, load_industry_map, lo
 from volfactor.paths import FIGURES_DIR, TABLES_DIR, ensure_output_dirs
 
 TOP_N = 50
-
-#: Last year of the component panels used in Appendix F
-COMPONENT_END_YEAR = 2014
 
 #: Paper figure -> (panel, factors, number of stocks shown; None = all)
 FIGURES = {
@@ -104,7 +101,7 @@ def stock_panel(panel: str) -> pd.DataFrame:
         X, _ = load_panel(horizon=1)
         return X[stock_columns(X)]
 
-    X, _ = load_component_panel(panel, horizon=1, end_year=COMPONENT_END_YEAR)
+    X, _ = load_component_panel(panel, horizon=1)
     stocks = X[stock_columns(X)]
     # load_component_panel returns log(shift + x); rewrite it as log(1 + x)
     return np.log1p(np.exp(stocks) - COMPONENTS[panel]["shift"])
