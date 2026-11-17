@@ -14,9 +14,8 @@ Data
 EPU / VIX / SKEW enter the regressions in levels, without the log-variance transformation. VIX and SKEW each miss
 one day of the trading calendar, which is filled with the previous value.
 
-The sample ends in 2014, as in the paper; adjust with ``--end-year``.
-(The appendix table that evaluates VIX / EPU / SKEW on their own uses the full sample; see
-``standalone_predictors.py``.)
+The full 2004–2016 sample is used, as in the appendix table that evaluates VIX / EPU / SKEW on their own
+(``standalone_predictors.py``).
 
 Usage
 -----
@@ -52,11 +51,9 @@ N_FACTORS = 4
 PREDICTORS = {"epu": "EPU", "vix": "VIX", "skew": "SKEW"}
 
 
-def run_horizon(horizon: int, window_years: int, end_year: int) -> pd.DataFrame:
+def run_horizon(horizon: int, window_years: int) -> pd.DataFrame:
     """Incremental performance of the factors over each of the three benchmark-2 models at one horizon."""
     X, Y = load_panel(horizon=horizon)
-    mask = X.index.year <= end_year
-    X, Y = X[mask], Y[mask]
     predictors = load_predictors().reindex(X.index).ffill()
 
     rows = []
@@ -100,7 +97,6 @@ def main() -> None:
     ap.add_argument("-H", "--horizons", type=int, nargs="+", default=list(HORIZONS),
                     choices=list(HORIZONS), help="forecast horizons in days, default 1 5 22")
     ap.add_argument("-w", "--window", type=int, default=5, help="estimation window in years, default 5")
-    ap.add_argument("--end-year", type=int, default=2014, help="last year of the sample, default 2014")
     args = ap.parse_args()
 
     ensure_output_dirs()
@@ -108,8 +104,8 @@ def main() -> None:
 
     for h in args.horizons:
         t0 = time.time()
-        print(f"\n=== horizon={h}d  benchmark 2 (≤{args.end_year}) " + "=" * 26)
-        frames.append(run_horizon(h, args.window, args.end_year))
+        print(f"\n=== horizon={h}d  benchmark 2 " + "=" * 34)
+        frames.append(run_horizon(h, args.window))
         print(f"  ({time.time() - t0:.0f}s)")
 
     path = TABLES_DIR / "table13_incremental.csv"
