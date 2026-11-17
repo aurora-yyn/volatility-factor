@@ -19,7 +19,7 @@ The package reproduces all tables and figures in the main text and in the Append
 
 **None.** The code runs on a standard laptop: no GPU, cluster, or parallel computing setup is needed,
 and 16 GB of RAM is sufficient (steps 22 and 25 run four processes in parallel on the local machine). The full
-pipeline takes about 4 hours; see
+pipeline takes about 4 hours 20 minutes; see
 [Expected runtime](#expected-runtime). There are no manual steps.
 
 ## Computing environment
@@ -70,7 +70,7 @@ All realized volatilities (RV) are annualized. CSV files are plain text; `.csv.g
 | `industry_mapping.csv` | Industry of each of the 332 stocks (14 SIC industries) |
 | `predictors/vix.csv`, `epu.csv`, `skew.csv` | VIX, Economic Policy Uncertainty index (EPU), SKEW index |
 | `decomposition/continuous_rv.csv.gz`, `jump_rv.csv.gz` | Continuous and jump components of the stocks' RV (§6.1) |
-| `decomposition/continuous_rv_tau{4,4.5,5.5,6}.csv.gz`, `jump_rv_tau{4,4.5,5.5,6}.csv.gz` | The same components for jump-test thresholds τ = 4, 4.5, 5.5 and 6, 2004–2014 (Appendix C); the files without a suffix use τ = 5 |
+| `decomposition/continuous_rv_tau{4,4.5,5.5,6}.csv.gz`, `jump_rv_tau{4,4.5,5.5,6}.csv.gz` | The same components for jump-test thresholds τ = 4, 4.5, 5.5 and 6 (Appendix C); the files without a suffix use τ = 5 |
 | `decomposition/good_rv.csv.gz`, `bad_rv.csv.gz` | Upside and downside realized variances of the stocks (§6.2) |
 | `decomposition/extreme_neg_rv.csv.gz`, `moderate_neg_rv.csv.gz`, `neutral_rv.csv.gz`, `moderate_pos_rv.csv.gz`, `extreme_pos_rv.csv.gz` | Realized partial variances of the stocks' RV, one file per return category (§6.3) |
 
@@ -95,7 +95,7 @@ series from the high-frequency returns is not part of this package.
 ### Intermediary datasets
 
 `04_out_of_sample/build_predictions.py` generates the rolling out-of-sample forecasts in
-`outputs/predictions/w{4,5,6}_h{1,5,22}.csv` (about 50 minutes), which are inputs to Tables 4, 5, 7–10
+`outputs/predictions/w{4,5,6}_h{1,5,22}.csv` (about 70 minutes), which are inputs to Tables 4, 5, 7–10
 and Figures 5, 6. `05_robustness/correlation_matrix_factors.py` generates `outputs/predictions/w5_h{1,5,22}_corr.csv`.
 These files are included in the package, so the scripts that read them can be run directly without
 regenerating them. All other outputs (`outputs/tables/`, `outputs/figures/`) are also included for comparison
@@ -150,7 +150,7 @@ intermediary forecasts produced in step 1.
 
 | Step | Output in the paper | Script | Runtime |
 |---|---|---|---|
-| 1 | Rolling forecasts (intermediary) | `04_out_of_sample/build_predictions.py` | ~60 min |
+| 1 | Rolling forecasts (intermediary) | `04_out_of_sample/build_predictions.py` | ~70 min |
 | 2 | Table 1 | `02_data_description/basic_statistics.py` | < 1 min |
 | 3 | Table 2 | `02_data_description/long_memory_test.py` | < 1 min |
 | 4 | Figure 1 | `02_data_description/acf_pacf_plot.py` | < 1 min |
@@ -161,20 +161,20 @@ intermediary forecasts produced in step 1.
 | 9 | Table 3 | `03_in_sample_results/in_sample_regression.py` | < 1 min |
 | 10 | Tables 4, 9 † | `04_out_of_sample/oos_r2.py` | < 1 min |
 | 11 | Table 5, Figure 6 † | `04_out_of_sample/regime_analysis.py` | < 1 min |
-| 12 | Table 6 | `04_out_of_sample/multi_factor_combinations.py` | ~22 min |
+| 12 | Table 6 | `04_out_of_sample/multi_factor_combinations.py` | ~15 min |
 | 13 | Figure 5 † | `04_out_of_sample/time_variation_r2.py` | < 1 min |
-| 14 | Tables 7, 8 † | `05_robustness/mcs_test.py` | ~1 min |
-| 15 | Table 10 † | `05_robustness/correlation_matrix_factors.py` | ~7 min |
+| 14 | Tables 7, 8 † | `05_robustness/mcs_test.py` | < 1 min |
+| 15 | Table 10 † | `05_robustness/correlation_matrix_factors.py` | ~6 min |
 | 16 | Table 11, Figure 8 | `06_information_content/incremental_correlation.py` | < 1 min |
 | 17 | Table 12 | `06_information_content/industry_factors.py` | < 1 min |
-| 18 | Table 13 | `06_information_content/incremental_predictability.py` | ~17 min |
+| 18 | Table 13 | `06_information_content/incremental_predictability.py` | ~22 min |
 | 19 | Figure 7; Figures B.9, B.10, F.13–F.16 | `06_information_content/factor_loadings_plot.py` | < 1 min |
 | 20 | Table G.27 | `06_information_content/standalone_predictors.py` | < 1 min |
-| 21 | Tables 14, 15 | `07_extensions/component_factors.py` | ~54 min |
-| 22 | Table 16 | `07_extensions/partial_variance_factors.py --jobs 4` | ~28 min |
+| 21 | Tables 14, 15 | `07_extensions/component_factors.py` | ~61 min |
+| 22 | Table 16 | `07_extensions/partial_variance_factors.py --jobs 4` | ~27 min |
 | 23 | Figure 3 | `02_data_description/sector_composition_plot.py` | < 1 min |
-| 24 | Figures E.11, E.12 | `07_extensions/component_factor_counts.py` | ~4 min |
-| 25 | Tables C.19–C.22, D.23 | `07_extensions/component_robustness.py --jobs 4` | ~37 min |
+| 24 | Figures E.11, E.12 | `07_extensions/component_factor_counts.py` | ~5 min |
+| 25 | Tables C.19–C.22, D.23 | `07_extensions/component_robustness.py --jobs 4` | ~47 min |
 | 26 | Tables F.24–F.26 | `07_extensions/component_summary_statistics.py` | < 1 min |
 
 The MCS p-values in Tables 7 and 8 are computed by block bootstrap with a fixed random seed
@@ -182,7 +182,7 @@ The MCS p-values in Tables 7 and 8 are computed by block bootstrap with a fixed 
 
 ## Expected runtime
 
-On the machine described above, the full pipeline (`python run_all.py`) takes about 4 hours. Runtimes vary with the machine.
+On the machine described above, the full pipeline (`python run_all.py`) takes about 4 hours 20 minutes. Runtimes vary with the machine.
 Most of the time is spent in steps 1, 12, 18, 21, 22 and 25; all other steps finish within a few minutes.
 Because the intermediary forecasts are included, all steps except 1 can be run directly.
 

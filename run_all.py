@@ -4,7 +4,7 @@
 
 Usage
 -----
-    python run_all.py              # run everything (about 3.5 hours)
+    python run_all.py              # run everything (about 4 hours 20 minutes)
     python run_all.py --list       # list all steps
     python run_all.py --from 12    # start from step 12
 

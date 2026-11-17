@@ -137,7 +137,7 @@ def main() -> None:
     ensure_output_dirs()
     path = TABLES_DIR / "table14_table15_components.csv"
 
-    # A full run takes about 45 minutes. Results are saved after each combination, so an interrupted run
+    # A full run takes about one hour. Results are saved after each combination, so an interrupted run
     # can be continued with --resume.
     frames = []
     done = set()
