@@ -62,9 +62,6 @@ MCS_SIZE = 0.10
 #: Threshold above which values are set in bold in the paper
 BOLD_THRESHOLD = 0.25
 
-#: Last year of the evaluation sample for each loss: QLIKE uses the full sample (to 2016), the others end in 2014
-EVAL_END_YEAR = {"MSE": 2014, "MAE": 2014, "QLIKE": None, "HMSE": 2014, "HMAE": 2014}
-
 
 def run_panel(panel: str, horizons, window: int, seed: int, reps: int) -> pd.DataFrame:
     """MCS p-values for all (horizon, loss) pairs of one model set."""
@@ -81,9 +78,7 @@ def run_panel(panel: str, horizons, window: int, seed: int, reps: int) -> pd.Dat
         preds = pd.read_csv(path, index_col=0, parse_dates=True)
 
         for loss_name in LOSS_FUNCTIONS:
-            end = EVAL_END_YEAR[loss_name]
-            sub = preds if end is None else preds[preds.index.year <= end]
-            losses = loss_matrix(sub["actual"], sub[models], loss_name)
+            losses = loss_matrix(preds["actual"], preds[models], loss_name)
             pvalues = run_mcs(losses, size=MCS_SIZE, reps=reps, seed=seed)
 
             for model in models:
