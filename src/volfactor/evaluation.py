@@ -163,14 +163,13 @@ def clark_west(
     Parameters
     ----------
     maxlags
-        ``None`` (default) uses ``std(f, ddof=1) / sqrt(n)`` as the standard error, as
-        in the paper. An integer switches to a HAC standard error.
+        ``None`` (default) uses ``std(f, ddof=1) / sqrt(n)`` as the standard error, for comparison. The paper uses HAC with h-1 lags.
     two_sided
         True for a two-sided p-value, False (default) for one-sided. The convention
         used for each table is set at the call site.
     dist
         Reference distribution of the p-value: ``"t"`` (default, n−1 degrees of
-        freedom, as in the paper) or ``"normal"``.
+        freedom, for comparison) or ``"normal"``.
 
     Returns
     -------
@@ -237,38 +236,3 @@ def run_mcs(
     mcs = MCS(losses, size=size, reps=reps, block_size=block_size, seed=seed)
     mcs.compute()
     return mcs.pvalues.iloc[:, 0] if mcs.pvalues.ndim > 1 else mcs.pvalues
-
-
-def evaluate_models(
-    actual: pd.Series,
-    predictions: pd.DataFrame,
-    benchmark_col: str = "HAR",
-    two_sided: bool = True,
-) -> pd.DataFrame:
-    """OOS R² and Clark–West test for a set of models.
-
-    ``two_sided`` defaults to True, the two-sided convention of Tables 4 / 9.
-
-    Returns
-    -------
-    DataFrame
-        Indexed by model name, with columns ``OOS_R2`` (%), ``MSPE_adj``, ``CW_stat``,
-        ``CW_pvalue`` and ``stars``. The benchmark's own row has OOS R² 0 and NaN tests.
-    """
-    joined = predictions.join(actual.rename("__actual__"), how="inner").dropna()
-    a = joined["__actual__"].to_numpy()
-    bench = joined[benchmark_col].to_numpy()
-
-    rows = {}
-    for col in predictions.columns:
-        p = joined[col].to_numpy()
-        if col == benchmark_col:
-            rows[col] = {"OOS_R2": 0.0, "MSPE_adj": np.nan, "CW_stat": np.nan,
-                         "CW_pvalue": np.nan, "stars": ""}
-            continue
-        r2 = oos_r2(a, p, bench) * 100.0
-        cw, pv = clark_west(a, p, bench, two_sided=two_sided)
-        rows[col] = {"OOS_R2": r2, "MSPE_adj": mspe_adjusted(a, p, bench), "CW_stat": cw,
-                     "CW_pvalue": pv, "stars": significance_stars(pv)}
-
-    return pd.DataFrame(rows).T

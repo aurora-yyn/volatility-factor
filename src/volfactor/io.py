@@ -83,7 +83,7 @@ def stock_columns(X: pd.DataFrame) -> list[str]:
 #:   zeros, so the paper uses ``log(1 + x)`` for these two; the good / bad panels have
 #:   no zeros (minimum about 1e-4) and are logged directly.
 #: - ``replace_zeros``: zeros are replaced by the smallest non-zero value of the stock's
-#:   series before taking logs (default False). Used for the realized partial variances
+#:   series through 2009-02-03 before taking logs (default False). Used for the realized partial variances
 #:   of §6.3, which can be zero on a given day.
 #: - ``data_end``: last year of the **panel**; affects the rolling windows and the
 #:   number of forecasts.
@@ -94,11 +94,11 @@ def stock_columns(X: pd.DataFrame) -> list[str]:
 COMPONENTS = {
     "continuous": {
         "shift": 1.0, "data_end": None, "eval_end": None,
-        "desc": "Continuous component (BPV): smooth everyday variation (§6.1; factors CVF / CsVF)",
+        "desc": "Continuous component (below or at threshold): smooth everyday variation (§6.1; factors CVF / CsVF)",
     },
     "jump": {
         "shift": 1.0, "data_end": None, "eval_end": None,
-        "desc": "Jump component (RV − BPV): sudden events (§6.1; factors JVF / JsVF)",
+        "desc": "Jump component (threshold exceedances): sudden events (§6.1; factors JVF / JsVF)",
     },
     "good": {
         "shift": 0.0, "data_end": None, "eval_end": None,
@@ -161,7 +161,7 @@ def read_component_panel(
         Constant added to the panel; ``None`` uses the component's ``shift``.
     replace_zeros
         If True, zeros in each column are replaced by the smallest non-zero value of
-        that column before ``shift`` is added, and a column that is zero throughout is
+        that column through 2009-02-03 before ``shift`` is added, and a column with no initial positive value is
         left out. ``None`` uses the component's setting (True for the partial variances
         of §6.3); Appendix D passes True with ``shift=0`` for ``log(CC)``.
 
@@ -189,7 +189,10 @@ def read_component_panel(
 
     name = f"{component}_rv.csv.gz" if tau == 5 else f"{component}_rv_tau{tau:g}.csv.gz"
     panel = (
-        pd.read_csv(RAW_DIR / "decomposition" / name, parse_dates=["Datetime"])
+        pd.read_csv(
+            RAW_DIR / "decomposition" / name, parse_dates=["Datetime"],
+            float_precision="round_trip" if spec.get("replace_zeros") else None,
+        )
         .rename(columns={"Datetime": "Date"})
         .set_index("Date")
     )
@@ -197,7 +200,7 @@ def read_component_panel(
         panel = panel[panel.index.year <= end_year]
 
     if replace_zeros:
-        smallest = panel.where(panel != 0).min().dropna()
+        smallest = panel.loc[:'2009-02-03'].where(panel > 0).min().dropna()
         panel = panel[smallest.index]
         panel = panel.mask(panel == 0, smallest, axis=1)
 

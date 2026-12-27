@@ -73,7 +73,7 @@ def run_panel(panel: str, horizons, window: int, seed: int, reps: int) -> pd.Dat
         if not path.exists():
             raise FileNotFoundError(
                 f"{path.name} is missing; run "
-                f"`python 04_out_of_sample/build_predictions.py -w {window} -H {h}`"
+                f"`python 04_out_of_sample/build_predictions.py --spec w{window} -H {h}`"
             )
         preds = pd.read_csv(path, index_col=0, parse_dates=True)
 
@@ -119,7 +119,7 @@ def main() -> None:
                     help="model set, default: all three")
     ap.add_argument("-H", "--horizons", type=int, nargs="+", default=list(HORIZONS),
                     choices=list(HORIZONS), help="forecast horizons, default 1 5 22")
-    ap.add_argument("-w", "--window", type=int, default=5, help="estimation window in years, default 5")
+    ap.add_argument("-w", "--window", type=int, choices=[4, 5, 6], default=5, help="estimation window in years, default 5")
     ap.add_argument("--seed", type=int, default=DEFAULT_SEED,
                     help=f"block bootstrap random seed, default {DEFAULT_SEED}")
     ap.add_argument("--reps", type=int, default=1000, help="number of bootstrap replications, default 1000")

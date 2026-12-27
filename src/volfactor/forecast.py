@@ -1,192 +1,150 @@
-# -*- coding: utf-8 -*-
-"""Rolling-window out-of-sample forecasts.
-
-All models share the same rolling scheme: estimate on the past `window_years` years
-of data, forecast one step ahead, and move the window forward by one day. In §4.2 the
-first 1260 days (5 years of 252 trading days) form the initial estimation window.
-"""
-
-from __future__ import annotations
-
-from typing import Literal
+"""Forecasts based only on targets observed by each origin."""
+from itertools import combinations
 
 import numpy as np
 import pandas as pd
+from scipy.linalg import eigh
 
-from .factors import N_FACTORS, extract_pca, extract_spca_residual
-from .io import HAR_COLS, stock_columns
+from .combination import _design, _dmspe_weights, _individual_predictions, _trimmed_mean
+from .io import load_predictors, stock_columns
 
-#: Trading days per year
 DAYS_PER_YEAR = 252
-
-Method = Literal["pca", "spca"]
-
-
-def _ols_fit_predict(
-    design_train: np.ndarray, y_train: np.ndarray, design_test: np.ndarray
-) -> np.ndarray:
-    """OLS with intercept: fit and predict.
-
-    Equivalent to ``sm.OLS(y, sm.add_constant(X)).fit().predict(X_test)``; ``lstsq``
-    avoids the per-call overhead of statsmodels (about 2000 rolling fits).
-    """
-    A = np.column_stack([np.ones(len(design_train)), design_train])
-    coef, *_ = np.linalg.lstsq(A, y_train, rcond=None)
-    A_test = np.column_stack([np.ones(len(design_test)), design_test])
-    return A_test @ coef
+FACTORS = [f'{prefix}{j}' for prefix in ('VF', 'sVF') for j in range(1, 5)]
+COMBINATIONS = ['MC', 'MDC', 'TMC', 'DMSPE_0.9', 'DMSPE_1']
+SUBSETS = [c for size in range(5) for c in combinations(range(4), size)]
+MULTI = ['+'.join('VF'+str(i+1) for i in c) or 'HAR' for c in SUBSETS] + ['BIC', 'LASSO']
 
 
-def _window_slices(n: int, window: int):
-    """Yield (training start, training end) such that a test row exists.
-
-    There is no next day to forecast after the last window, so the number of forecasts
-    is ``n - window``.
-    """
-    for i in range(n - window):
-        yield i, i + window
+def training_slice(t, h, window):
+    """Row r predicts through r+h. Last usable row at close t is t-h."""
+    stop = t - h + 1
+    if stop < window or h < 1:
+        raise ValueError('Insufficient completed targets or invalid horizon')
+    return slice(stop-window, stop)
 
 
-def rolling_har_forecast(
-    X: pd.DataFrame, Y: pd.Series, window_years: int = 5
-) -> pd.Series:
-    """Rolling out-of-sample forecasts of the HAR benchmark (§2.1)."""
-    window = DAYS_PER_YEAR * window_years
-    har = X[HAR_COLS].to_numpy()
-    y = Y.to_numpy()
-
-    dates, preds = [], []
-    for i, j in _window_slices(len(X), window):
-        pred = _ols_fit_predict(har[i:j], y[i:j], har[j : j + 1])
-        dates.append(X.index[j])
-        preds.append(pred[0])
-
-    return pd.Series(preds, index=pd.DatetimeIndex(dates, name="date"), name="HAR")
+def combination_at(H, y, stocks, t, h, train):
+    """Use a fixed 504-error validation block inside the outer window."""
+    a, b = train.start, train.stop
+    k = b - 504
+    end = k - h + 1
+    if end <= a or b-1+h > t:
+        raise ValueError('Invalid DMSPE split')
+    val = _individual_predictions(H[a:end], y[a:end], stocks[a:end], H[k:b], stocks[k:b])
+    pred = _individual_predictions(H[train], y[train], stocks[train], H[t:t+1], stocks[t:t+1])[0]
+    return [pred.mean(), np.median(pred), _trimmed_mean(pred),
+            *(pred @ _dmspe_weights(val, y[k:b], xi) for xi in (.9, 1.))]
 
 
-def rolling_ols_forecast(
-    features: pd.DataFrame,
-    Y: pd.Series,
-    window_years: int = 5,
-    name: str = "pred",
-) -> pd.Series:
-    """Rolling one-step OLS forecasts for an arbitrary set of features.
-
-    Uses the same windows and estimation as :func:`rolling_har_forecast`, but the
-    caller supplies the full feature set, which makes it easy to build "HAR plus an
-    extra variable" specifications: the industry factors of §5.1, the VIX / EPU / SKEW
-    benchmarks of §5.3, etc.
-
-    Parameters
-    ----------
-    features
-        Design matrix (**without** intercept; added internally). Usually the three HAR
-        columns plus extra variables.
-    name
-        Name of the returned series.
-
-    Returns
-    -------
-    Series
-        Indexed by forecast date.
-    """
-    window = DAYS_PER_YEAR * window_years
-    design = features.to_numpy()
-    y = Y.to_numpy()
-
-    dates: list[pd.Timestamp] = []
-    preds: list[float] = []
-
-    for i, j in _window_slices(len(features), window):
-        pred = _ols_fit_predict(design[i:j], y[i:j], design[j : j + 1])
-        dates.append(features.index[j])
-        preds.append(float(pred[0]))
-
-    return pd.Series(preds, index=pd.DatetimeIndex(dates, name="date"), name=name)
+def eigen(matrix):
+    p = len(matrix)
+    return eigh(matrix, subset_by_index=(p-4, p-1), check_finite=False)[1][:, ::-1]
 
 
-def rolling_factor_forecast(
-    X: pd.DataFrame,
-    Y: pd.Series,
-    method: Method,
-    window_years: int = 5,
-    n_factors: int = N_FACTORS,
-    use_correlation: bool = False,
-    extra: pd.DataFrame | None = None,
-) -> pd.DataFrame:
-    """Rolling out-of-sample forecasts of HAR + one volatility factor.
+def single_factors(H, y, X, test_har, test_x, cov, sums, corr):
+    """Partial out HAR by Frisch-Waugh-Lovell. Fit each factor separately."""
+    har = np.linalg.lstsq(H, y, rcond=None)[0]
+    cross = X.T @ (y - H @ har)
+    var = cov.diagonal()
+    beta = cross / np.where(var > 1e-10, var, 1)
+    beta[X.max(axis=0) == X.min(axis=0)] = 0
+    if corr:
+        # Corr(X beta) differs from Corr(X) by row/column signs. Project
+        # demeaned, scaled series, without a second standardization.
+        v = eigen(cov / np.sqrt(np.outer(var, var)))
+        sv = v * np.abs(beta[:, None])
+    else:
+        v = eigen(cov)
+        sv = beta[:, None] * eigen(cov * beta[:, None] * beta[None, :])
+    basis = np.column_stack([v, sv])
+    proj = np.linalg.solve(H.T @ H, H.T @ X)
+    explained = proj.T @ (H.T @ H) @ proj - np.outer(sums, sums) / len(y)
+    denom = (basis.T @ (cov - explained) @ basis).diagonal()
+    base = test_har @ har
+    score = (test_x - test_har @ proj) @ basis
+    return np.r_[base, base + score * ((basis.T @ cross) / denom)]
 
-    Factors are extracted once per rolling window, and **each factor is added to the
-    HAR regression separately** (the paper adds them one at a time to assess the
-    information content of each factor)::
 
-        LV_{t,t+h} = HAR_t + β · F_{k,t-1} + ε
+def multiple(H, y, Z, z):
+    """Refit OLS for each subset. Select BIC and LASSO within the completed window."""
+    from sklearn.linear_model import LassoCV
+    design = np.column_stack([H, Z])
+    gram, rhs = design.T @ design, design.T @ y
+    forecasts, bic = [], []
+    for subset in SUBSETS:
+        ix = [0, 1, 2, 3] + [4+b for b in subset]
+        coef = np.linalg.solve(gram[np.ix_(ix, ix)], rhs[ix])
+        forecasts.append(z[ix] @ coef)
+        bic.append(len(ix)*np.log(len(y)) + len(y)*np.log((y@y-coef@rhs[ix])/len(y)))
+    fit = LassoCV(cv=5, random_state=42, max_iter=10000).fit(design, y)
+    selected = tuple(np.flatnonzero(np.abs(fit.coef_[4:]) > 1e-5))
+    return forecasts + [forecasts[np.argmin(bic)], forecasts[SUBSETS.index(selected)]]
 
-    Parameters
-    ----------
-    X
-        Columns ``HAR_COLS`` plus the panel from which the factors are extracted (the
-        332 stocks in the main analysis, a volatility component of the stocks in §6).
-    method
-        ``"pca"`` -> VF1…VF4; ``"spca"`` -> sVF1…sVF4 (residual scaled PCA).
-    use_correlation
-        If True, factors are extracted from the correlation matrix, as in the
-        robustness check of §4.3.3 (Table 10).
-    extra
-        Additional regressors (same index as ``X``) added for every factor. Used for
-        benchmark 2 in §5.3 — VIX / EPU / SKEW are controlled for on top of HAR before
-        asking whether the factors add information.
 
-    Returns
-    -------
-    DataFrame
-        Indexed by forecast date; one column of forecasts per factor.
+def augment(A, B, y):
+    """Benchmark and separate one-variable extensions, last row for prediction."""
+    a, b = A[:len(y)], B[:len(y)]
+    coef = np.linalg.lstsq(a, y, rcond=None)[0]
+    proj = np.linalg.lstsq(a, b, rcond=None)[0]
+    residuals = b - a @ proj
+    slopes = residuals.T @ (y - a @ coef) / (residuals**2).sum(axis=0)
+    base = A[-1] @ coef
+    return np.r_[base, base + (B[-1] - A[-1] @ proj) * slopes]
 
-    Notes
-    -----
-    Factors are extracted once per window, followed by one regression per factor.
-    """
-    window = DAYS_PER_YEAR * window_years
-    stocks = [c for c in X.columns if c not in HAR_COLS]
-    prefix = "VF" if method == "pca" else "sVF"
 
-    base = X[HAR_COLS].to_numpy()
-    if extra is not None:
-        base = np.column_stack([base, extra.reindex(X.index).to_numpy()])
-    y = Y.to_numpy()
-
-    dates: list[pd.Timestamp] = []
-    rows: list[np.ndarray] = []
-
-    for i, j in _window_slices(len(X), window):
-        X_train, X_test = X.iloc[i:j], X.iloc[j : j + 1]
-
-        if method == "pca":
-            F_train, F_test = extract_pca(
-                X_train[stocks], X_test[stocks], n_factors, prefix,
-                use_correlation=use_correlation,
-            )
+def rolling(x, target, h, kind, years=5, groups=None, origins=None):
+    """Forecasts indexed by the last observed day, immediately before target day one."""
+    if not x.index.equals(target.index) or not x.index.is_monotonic_increasing:
+        raise ValueError('Predictors and targets must have matching ordered dates')
+    H, y = _design(x), target.to_numpy()
+    S = np.ascontiguousarray(x[stock_columns(x)].values)
+    w = years * DAYS_PER_YEAR
+    columns = ['HAR'] + FACTORS
+    if kind == 'market':
+        columns += COMBINATIONS
+    elif kind == 'multi':
+        columns = MULTI
+    elif kind == 'industry':
+        industries = np.column_stack([x[c].mean(axis=1) for c in groups.values()])
+        names = ['EPU', 'VIX', 'SKEW']
+        controls = load_predictors().reindex(x.index).ffill()[[c.lower() for c in names]].to_numpy()
+        columns = ['HAR'] + list(groups) + [p+s for p in names for s in ['', '-VF1', '-VF2', '-VF3', '-VF4']]
+    elif kind not in ('component', 'corr'):
+        raise ValueError(kind)
+    if origins is None:
+        origins = range(w+h-1, len(y))
+    rows = []
+    previous = None
+    for t in origins:
+        train = training_slice(t, h, w)
+        i, j = train.start, train.stop
+        X = S[train]
+        # Refresh periodically to limit drift in rolling cross-products.
+        if previous != i-1 or i % 128 == 0:
+            gram, sums = X.T @ X, X.sum(axis=0)
         else:
-            F_train, F_test = extract_spca_residual(
-                X_train[HAR_COLS + stocks], Y.iloc[i:j],
-                X_test[HAR_COLS + stocks], HAR_COLS, n_factors, prefix,
-                use_correlation=use_correlation,
-            )
-
-        f_tr, f_te = F_train.to_numpy(), F_test.to_numpy()
-        preds = [
-            _ols_fit_predict(
-                np.column_stack([base[i:j], f_tr[:, k]]),
-                y[i:j],
-                np.column_stack([base[j : j + 1], f_te[:, k]]),
-            )[0]
-            for k in range(n_factors)
-        ]
-
-        dates.append(X.index[j])
-        rows.append(np.asarray(preds))
-
-    return pd.DataFrame(
-        rows,
-        index=pd.DatetimeIndex(dates, name="date"),
-        columns=[f"{prefix}{k + 1}" for k in range(n_factors)],
-    )
+            gram += np.outer(S[j-1], S[j-1]) - np.outer(S[i-1], S[i-1])
+            sums += S[j-1] - S[i-1]
+        previous = i
+        cov = gram - np.outer(sums, sums)/w
+        if kind == 'multi':
+            v = eigen(cov)
+            z = np.r_[H[t], (S[t]-sums/w) @ v]
+            row = multiple(H[train], y[train], X@v-(sums@v)/w, z)
+        elif kind == 'industry':
+            span = slice(i, t+1)
+            scores = S[span] @ eigen(cov)
+            row = augment(H[span], industries[span], y[train])
+            for control in controls[span].T:
+                row = np.r_[row, augment(np.column_stack([H[span], control]), scores, y[train])]
+        else:
+            row = single_factors(H[train], y[train], X, H[t], S[t], cov, sums, kind == 'corr')
+            if kind == 'market':
+                row = np.r_[row, combination_at(H, y, S, t, h, train)]
+        rows.append(row)
+    frame = pd.DataFrame(rows, index=x.index[list(origins)], columns=columns)
+    frame.index.name = 'date'
+    frame.insert(0, 'actual', target.loc[frame.index])
+    if not np.isfinite(frame.values).all():
+        raise ValueError('Non-finite forecasts')
+    return frame

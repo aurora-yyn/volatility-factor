@@ -21,3 +21,5 @@ python 06_information_content/standalone_predictors.py
 ```
 
 Results are written to `outputs/tables/` and `outputs/figures/`.
+
+Rolling forecasts are supplied in `outputs/predictions/`. Rebuild them with step 1 of the root runner if needed.

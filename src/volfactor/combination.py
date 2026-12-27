@@ -33,7 +33,6 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .forecast import DAYS_PER_YEAR, _window_slices
 from .io import HAR_COLS, stock_columns
 
 
@@ -75,30 +74,6 @@ def _trimmed_mean(v: np.ndarray) -> float:
     return float(v.mean())
 
 
-def rolling_combination_forecast(
-    X: pd.DataFrame, Y: pd.Series, window_years: int = 5
-) -> pd.DataFrame:
-    """Rolling out-of-sample MC / MDC / TMC combination forecasts."""
-    window = DAYS_PER_YEAR * window_years
-    stocks = stock_columns(X)
-    H_all = _design(X)
-    Xs_all = X[stocks].to_numpy()
-    y_all = Y.to_numpy()
-
-    dates, rows = [], []
-    for i, j in _window_slices(len(X), window):
-        preds = _individual_predictions(
-            H_all[i:j], y_all[i:j], Xs_all[i:j],
-            H_all[j : j + 1], Xs_all[j : j + 1],
-        )[0]
-        dates.append(X.index[j])
-        rows.append((preds.mean(), np.median(preds), _trimmed_mean(preds)))
-
-    return pd.DataFrame(
-        rows, index=pd.DatetimeIndex(dates, name="date"), columns=["MC", "MDC", "TMC"]
-    )
-
-
 def _dmspe_weights(
     val_preds: np.ndarray, val_actual: np.ndarray, xi: float
 ) -> np.ndarray:
@@ -113,108 +88,3 @@ def _dmspe_weights(
     errors = (val_preds - val_actual[:, None]) ** 2
     w = 1.0 / (errors * discount[:, None]).sum(axis=0)
     return w / w.sum()
-
-
-def rolling_dmspe_forecast(
-    X: pd.DataFrame,
-    Y: pd.Series,
-    xi: float = 0.9,
-    window_years: int = 5,
-    validate_years: int = 2,
-) -> pd.Series:
-    """DMSPE combination forecast (discounted weighting à la Rapach–Strauss–Zhou).
-
-    Unlike MC/MDC/TMC, DMSPE needs a validation period to assess each forecaster:
-    the estimation window is split into "training + validation", where **the
-    validation period is fixed at 2 years and the training period is the remainder**,
-    i.e. w=4 -> 2+2, w=5 -> 3+2, w=6 -> 4+2. Weights are estimated on the validation
-    period; the stock models are then refitted on the full window and their one-step
-    forecasts are combined with these weights.
-
-    Parameters
-    ----------
-    xi
-        Discount factor. The paper uses 1.0 (no discounting) and 0.9 (more weight on
-        recent performance).
-    window_years
-        Total estimation window; must match the other models.
-
-    Notes
-    -----
-    The total window matches MC/MDC/TMC and the other models so that all models share
-    the same forecast period. The validation part is ``validate_years`` years and the
-    training part is the remainder.
-    """
-    train_years = window_years - validate_years
-    if train_years < 1:
-        raise ValueError(
-            f"window_years ({window_years}) must exceed validate_years ({validate_years}) by at least 1"
-        )
-
-    train = DAYS_PER_YEAR * train_years
-    validate = DAYS_PER_YEAR * validate_years
-    total = train + validate
-
-    stocks = stock_columns(X)
-    H_all = _design(X)
-    Xs_all = X[stocks].to_numpy()
-    y_all = Y.to_numpy()
-
-    dates, preds = [], []
-    for i, j in _window_slices(len(X), total):
-        k = i + train  # training / validation split
-
-        val_preds = _individual_predictions(
-            H_all[i:k], y_all[i:k], Xs_all[i:k],
-            H_all[k:j], Xs_all[k:j],
-        )
-        weights = _dmspe_weights(val_preds, y_all[k:j], xi)
-
-        test_preds = _individual_predictions(
-            H_all[i:j], y_all[i:j], Xs_all[i:j],
-            H_all[j : j + 1], Xs_all[j : j + 1],
-        )[0]
-
-        dates.append(X.index[j])
-        preds.append(float(test_preds @ weights))
-
-    name = f"DMSPE_{xi:g}"
-    return pd.Series(preds, index=pd.DatetimeIndex(dates, name="date"), name=name)
-
-
-def full_period_dmspe_forecast(
-    X: pd.DataFrame,
-    Y: pd.Series,
-    xis: tuple[float, ...] = (0.9, 1.0),
-    window_years: int = 5,
-) -> pd.DataFrame:
-    """DMSPE combination forecast with weights set once over the whole out-of-sample period (Table 10).
-
-    The rolling forecasts of the N augmented HAR models are first obtained for the
-    whole out-of-sample period; a single set of weights is then computed from the
-    discounted forecast errors over that period (:func:`_dmspe_weights`) and applied
-    to the forecasts of every period.
-
-    Returns
-    -------
-    DataFrame
-        Indexed by forecast date, columns ``DMSPE_{xi}``.
-    """
-    window = DAYS_PER_YEAR * window_years
-    stocks = stock_columns(X)
-    H_all = _design(X)
-    Xs_all = X[stocks].to_numpy()
-    y_all = Y.to_numpy()
-
-    dates, rows = [], []
-    for i, j in _window_slices(len(X), window):
-        rows.append(_individual_predictions(
-            H_all[i:j], y_all[i:j], Xs_all[i:j],
-            H_all[j : j + 1], Xs_all[j : j + 1],
-        )[0])
-        dates.append(X.index[j])
-
-    preds = np.vstack(rows)                       # (M, N)
-    actual = Y.loc[dates].to_numpy()
-    out = {f"DMSPE_{xi:g}": preds @ _dmspe_weights(preds, actual, xi) for xi in xis}
-    return pd.DataFrame(out, index=pd.DatetimeIndex(dates, name="date"))

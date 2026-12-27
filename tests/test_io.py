@@ -79,9 +79,9 @@ def test_partial_variances_sum_to_total_variance():
     np.testing.assert_allclose(total, reference, rtol=1e-8)
 
 
-@pytest.mark.parametrize("component,n_stocks", [("extreme_neg", 332), ("neutral", 319)])
+@pytest.mark.parametrize("component,n_stocks", [("extreme_neg", 332), ("neutral", 311)])
 def test_partial_variance_panel(component, n_stocks):
-    """Zeros are replaced before taking logs; a stock that is zero throughout is left out of the panel."""
+    """Zeros are replaced before taking logs; a stock that is zero throughout the initial period is left out of the panel."""
     X, Y = load_component_panel(component, horizon=1)
 
     assert len(X) == len(Y) == 3251

@@ -25,3 +25,27 @@ Sample period: 2 January 2004 to 31 December 2016. All realized volatilities (RV
 Daily RV is computed from 5-minute returns between 9:35 and 16:00, giving 77 returns per day.
 
 If you use these data, please cite this paper and Pelger (2020).
+
+
+## Initial period and partial variances
+
+The initial period ends on 3 February 2009. For each stock use the 10th, 40th,
+60th and 90th percentiles of the intraday returns through that date, including the
+history needed for HAR. The boundaries are in `raw/decomposition/initial_quantiles.csv`.
+Treat absolute returns below 1e-8 as zero. Assign exact ties to the higher interval.
+Sum squared returns by date and interval and multiply by 252. Keep the raw daily zeros
+in the files so the five panels sum to total variance. Before taking logs, use each
+stock's smallest positive initial-period value for zeros. The neutral panel has 311
+eligible stocks, the other four have 332. Appendix D also uses initial-period minima
+for the log of continuous variation.
+
+The package includes daily panels. Optionally, with a local CSV of the original
+five-minute decimal returns (sorted `Datetime` column and the 332 stock columns,
+same ticker order as the daily files), run
+
+```bash
+python preprocessing/partial_variances.py path/to/returns.csv scratch/partial
+```
+
+This optional reconstruction is independent of the main replication. Use a separate
+destination when comparing the output with the distributed data.

@@ -5,22 +5,38 @@ Replication code and data for
 > Ye, W., Yun, Y., & Wu, B. (2026). The Information Content of Realized Volatility Factors.
 > *International Journal of Forecasting*.
 
-The package reproduces all tables and figures in the main text and in the Appendix of the paper.
+This package contains the daily inputs, Python scripts, intermediate forecasts and
+reference outputs for the main article and supplementary appendices.
+Prepared by Yining Yun. Contact Bin Wu, corresponding author, at bin.w@ustc.edu.cn.
 
-## Package information
+## Quick start
 
-| | |
-|---|---|
-| Assembled | 9 October 2026; updated 17 November 2026 |
-| Prepared by | Yining Yun |
-| Contact | Bin Wu (corresponding author), bin.w@ustc.edu.cn |
+Use Python 3.14 and run the following commands from the repository root in a virtual environment.
 
-## Special requirements
+```bash
+python -m pip install -r requirements.txt
+python run_all.py --cached
+python -m pytest -q tests
+```
 
-**None.** The code runs on a standard laptop: no GPU, cluster, or parallel computing setup is needed,
-and 16 GB of RAM is sufficient (steps 22 and 25 run four processes in parallel on the local machine). The full
-pipeline takes about 4 hours 20 minutes; see
-[Expected runtime](#expected-runtime). There are no manual steps.
+The cached run recreates the tables and figures from the supplied forecasts.
+For a full rebuild from the daily data, run `python run_all.py --jobs 2`.
+The rolling forecasts are the most time-consuming step. To use less memory, specify
+`--jobs 1`. Logs are in `outputs/logs/`. Use `--list` for the step index and
+`--from N --to M` to run a range of steps. A targeted check of the 22-day baseline is
+
+```bash
+python 04_out_of_sample/build_predictions.py --spec w5 -H 22 --jobs 1
+python 04_out_of_sample/oos_r2.py
+```
+
+Table 1 includes centered factor means near machine precision. Their signs and last
+digits can depend on the numerical library. The CSV retains full precision for the
+Ljung–Box statistics, which are displayed as integers in the article. Table 3 uses
+the adjusted R² column (`adj_r2`). In Appendix A, `reject_unit_root` records rejection
+of the ADF null at 10%.
+The Table 4 row for `w5,22,VF1` should give 3.699% (1,949 forecasts).
+See [changes](CHANGELOG.md) for differences from the earlier replication release.
 
 ## Computing environment
 
@@ -58,8 +74,7 @@ PCA and MCS results.
 
 ## Data
 
-All data needed to reproduce the results are included in `data/raw/`; no data has to be obtained
-elsewhere. The sample period is 2 January 2004 to 31 December 2016 (3,251 trading days for the stock panel).
+All daily inputs for the replication are included in `data/raw/`. The sample period is 2 January 2004 to 31 December 2016 (3,251 trading days for the stock panel).
 All realized volatilities (RV) are annualized. CSV files are plain text; `.csv.gz` files are gzip-compressed CSV.
 
 | File | Content |
@@ -83,108 +98,99 @@ All realized volatilities (RV) are annualized. CSV files are plain text; `.csv.g
 - **S&P 500 index**: high-frequency data are from Pi-Trading (https://www.pitrading.com).
 - **VIX and SKEW**: Cboe Global Markets. **EPU**: Baker, Bloom & Davis (https://www.policyuncertainty.com).
 
-### Pre-processing
+## Forecast timing and evaluation
 
-The files in `data/raw/` are daily series constructed from 5-minute returns between 9:35 and 16:00
-(77 returns per day). The realized volatility is defined in §2.1 and §3.1 of the paper, the
-continuous / jump and good / bad decompositions in §6.1 and §6.2, and the realized partial variances in
-§6.3 (the return categories are bounded by the quantiles of each stock's 5-minute returns over the full
-sample). The code reproduces all results starting from these daily series; the construction of the daily
-series from the high-frequency returns is not part of this package.
+Each forecast row is dated at the close of the last observed trading day. At index `t`,
+the target covers the next `h` trading days. The last training row is `t-h`, inclusive.
+Each estimation window contains 252 completed targets per year. A five-year window gives
+1,991, 1,983 and 1,949 forecasts at 1, 5 and 22 days, respectively.
 
-### Intermediary datasets
+- Estimate PCA and residual-scaled sPCA inside each window. For Table 10, use correlation
+  eigenvectors and project the demeaned series without a second standardization.
+- Use the last 504 completed errors to estimate DMSPE weights. The model fitting sample
+  for the validation block also excludes unobserved targets. Tables 4 and 10 share
+  the same five stock-level combination forecasts.
+- Split the sVF forecasts from Table 4 by the last observed daily market volatility
+  (standard deviation scale, cutoffs 0.075 and 0.115). In Table 5, HAC lags preserve
+  trading-day distances. The script checks that HAR-error-weighted group results
+  recover the pooled R².
+- In Table 6, select BIC and five-fold LASSO subsets inside each completed outer window.
+  Refit the selected model by OLS. Report Table 13 gains relative to HAR plus the
+  corresponding predictor.
+- Use a right-tail Clark–West test with Bartlett HAC weights and h−1 lags.
+  For forecast combinations, interpret the adjusted loss comparisons descriptively.
+  MCS uses 1,000 bootstrap replicates with seed 42.
+- Section 5.1 uses equally weighted industry factors (Finance–VF1 absolute Pearson
+  correlation 0.964). Section 5.2 uses industry principal components (Finance individual
+  generalized correlation 0.956, rank 6). See `section5_industry_factor_correlations.csv`
+  and `table11_note_values.csv`.
 
-`04_out_of_sample/build_predictions.py` generates the rolling out-of-sample forecasts in
-`outputs/predictions/w{4,5,6}_h{1,5,22}.csv` (about 70 minutes), which are inputs to Tables 4, 5, 7–10
-and Figures 5, 6. `05_robustness/correlation_matrix_factors.py` generates `outputs/predictions/w5_h{1,5,22}_corr.csv`.
-These files are included in the package, so the scripts that read them can be run directly without
-regenerating them. All other outputs (`outputs/tables/`, `outputs/figures/`) are also included for comparison
-with the paper.
+## Data preparation
 
-## Repository structure
+The main pipeline starts from daily inputs. The stock panel and market targets in
+`lasso_data.csv` and `targets.csv` are on the standard deviation scale. The loader
+takes the log of squared values. Decomposition panels already contain annualized variances.
+The 3,273 daily decomposition observations include the initial history needed to construct HAR.
+See [data notes](data/README.md) for thresholds and an optional intraday reconstruction.
 
-```
-volatility-factor/
-├── README.md
-├── LICENSE
-├── requirements.txt
-├── run_all.py                    # runs the full pipeline in order
-├── data/
-│   ├── README.md
-│   └── raw/                      # input data (see Data)
-├── src/volfactor/                # shared functions: data loading, factor extraction,
-│                                 #   rolling forecasts, evaluation
-├── 01_factor_construction/       # § 3.3  number of factors
-├── 02_data_description/          # § 3    data description
-├── 03_in_sample_results/         # § 4.1  in-sample estimation
-├── 04_out_of_sample/             # § 4.2  out-of-sample forecasting
-├── 05_robustness/                # § 4.3  robustness checks
-├── 06_information_content/       # § 5    information content of the factors
-├── 07_extensions/                # § 6    extensions
-├── outputs/
-│   ├── predictions/              # intermediary rolling forecasts
-│   ├── tables/                   # tables (CSV)
-│   ├── figures/                  # figures (PNG)
-│   └── logs/                     # run logs (created by run_all.py)
-└── tests/                        # unit tests: pytest tests/
-```
+## Forecast files
 
-Each numbered folder contains a `README.md` listing its scripts.
+Step 1 writes 72 dated CSVs in `outputs/predictions/`. All are included.
+The file suffix identifies the horizon. Each file includes the realized target
+(`actual`), HAR and model forecasts on the log variance scale.
 
-## Running the code
+| Prefix | Application |
+|---|---|
+| `w5`, `w4`, `w6` | Tables 4, 5, 7–9, Figures 5–6 |
+| `w5_h*_corr` | Table 10, combined with stock forecasts from `w5` |
+| `multi` | Table 6 |
+| `industry` | Tables 12–13 and G.27 |
+| `continuous`, `jump`, `bad`, `good` | Tables 14–15 |
+| `extreme_neg` through `extreme_pos` | Table 16, one panel per return interval |
+| `continuous_*`, `jump_*` | Appendix C at alternative thresholds, and Appendix D for `continuous_5` using log(CC) |
 
-All commands are run from the repository root. To reproduce everything:
+Forecast evaluation CSVs in `outputs/tables/` identify the specification and benchmark.
+The `oos_r2` column there is in percent except for `figure5_yearly_r2.csv` (fractions).
+`mspe_adj` is the adjusted mean loss differential, `cw_stat` its test statistic
+and `cw_pvalue` the upper-tail probability. Table 16 reports the statistic.
+`VF` and `sVF` refer to the component named in the `spec` column for Tables 14–16.
+The six Figure 5 PNG panels follow the order PCA, sPCA by horizon. Figure 6 is
+`figure6_svf.png`. Table numbering follows the authors' corrected proof.
 
-```bash
-python run_all.py
-```
+For numerical checks, the tests compare selected forecasts reconstructed from the
+daily inputs with the bundled files and check that future outcomes cannot enter DMSPE
+validation. The 22-day Table 6 VF1 + VF3 result is 4.1148108% before rounding.
 
-This runs the 26 steps below in order and writes a log for each step to `outputs/logs/`.
-`python run_all.py --list` lists the steps; `python run_all.py --from N` resumes from step N.
-Each script can also be run on its own, e.g. `python 02_data_description/basic_statistics.py`.
+## Script index
 
-## Which code produces which outputs
-
-Results are written to `outputs/tables/` and `outputs/figures/`. Scripts marked † read the
-intermediary forecasts produced in step 1.
-
-| Step | Output in the paper | Script | Runtime |
-|---|---|---|---|
-| 1 | Rolling forecasts (intermediary) | `04_out_of_sample/build_predictions.py` | ~70 min |
-| 2 | Table 1 | `02_data_description/basic_statistics.py` | < 1 min |
-| 3 | Table 2 | `02_data_description/long_memory_test.py` | < 1 min |
-| 4 | Figure 1 | `02_data_description/acf_pacf_plot.py` | < 1 min |
-| 5 | Figure 2 | `02_data_description/factor_timeseries_plot.py` | < 1 min |
-| 6 | Tables A.17, A.18 | `02_data_description/adf_test.py` | < 1 min |
-| 7 | Figure 4 | `01_factor_construction/eigenvalue_ratio.py` | ~1 min |
-| 8 | Figure H.17 | `01_factor_construction/eigenvalue_ratio.py --gamma 0.30` | ~1 min |
-| 9 | Table 3 | `03_in_sample_results/in_sample_regression.py` | < 1 min |
-| 10 | Tables 4, 9 † | `04_out_of_sample/oos_r2.py` | < 1 min |
-| 11 | Table 5, Figure 6 † | `04_out_of_sample/regime_analysis.py` | < 1 min |
-| 12 | Table 6 | `04_out_of_sample/multi_factor_combinations.py` | ~15 min |
-| 13 | Figure 5 † | `04_out_of_sample/time_variation_r2.py` | < 1 min |
-| 14 | Tables 7, 8 † | `05_robustness/mcs_test.py` | < 1 min |
-| 15 | Table 10 † | `05_robustness/correlation_matrix_factors.py` | ~6 min |
-| 16 | Table 11, Figure 8 | `06_information_content/incremental_correlation.py` | < 1 min |
-| 17 | Table 12 | `06_information_content/industry_factors.py` | < 1 min |
-| 18 | Table 13 | `06_information_content/incremental_predictability.py` | ~22 min |
-| 19 | Figure 7; Figures B.9, B.10, F.13–F.16 | `06_information_content/factor_loadings_plot.py` | < 1 min |
-| 20 | Table G.27 | `06_information_content/standalone_predictors.py` | < 1 min |
-| 21 | Tables 14, 15 | `07_extensions/component_factors.py` | ~61 min |
-| 22 | Table 16 | `07_extensions/partial_variance_factors.py --jobs 4` | ~27 min |
-| 23 | Figure 3 | `02_data_description/sector_composition_plot.py` | < 1 min |
-| 24 | Figures E.11, E.12 | `07_extensions/component_factor_counts.py` | ~5 min |
-| 25 | Tables C.19–C.22, D.23 | `07_extensions/component_robustness.py --jobs 4` | ~47 min |
-| 26 | Tables F.24–F.26 | `07_extensions/component_summary_statistics.py` | < 1 min |
-
-The MCS p-values in Tables 7 and 8 are computed by block bootstrap with a fixed random seed
-(`DEFAULT_SEED = 42` in `src/volfactor/evaluation.py`).
-
-## Expected runtime
-
-On the machine described above, the full pipeline (`python run_all.py`) takes about 4 hours 20 minutes. Runtimes vary with the machine.
-Most of the time is spent in steps 1, 12, 18, 21, 22 and 25; all other steps finish within a few minutes.
-Because the intermediary forecasts are included, all steps except 1 can be run directly.
+| Step | Paper output | Script |
+|---|---|---|
+| 1 | All rolling forecasts, 24 specifications × 3 horizons | `04_out_of_sample/build_predictions.py` |
+| 2 | Table 1 | `02_data_description/basic_statistics.py` |
+| 3 | Table 2 | `02_data_description/long_memory_test.py` |
+| 4 | Figure 1 | `02_data_description/acf_pacf_plot.py` |
+| 5 | Figure 2 | `02_data_description/factor_timeseries_plot.py` |
+| 6 | Tables A.17, A.18 | `02_data_description/adf_test.py` |
+| 7 | Figure 4 | `01_factor_construction/eigenvalue_ratio.py` |
+| 8 | Figure H.17 | `01_factor_construction/eigenvalue_ratio.py --gamma 0.30` |
+| 9 | Table 3 | `03_in_sample_results/in_sample_regression.py` |
+| 10 | Tables 4, 9 | `04_out_of_sample/oos_r2.py` |
+| 11 | Table 5, Figure 6 | `04_out_of_sample/regime_analysis.py` |
+| 12 | Table 6 | `04_out_of_sample/multi_factor_combinations.py` |
+| 13 | Figure 5 | `04_out_of_sample/time_variation_r2.py` |
+| 14 | Tables 7, 8 | `05_robustness/mcs_test.py` |
+| 15 | Table 10 | `05_robustness/correlation_matrix_factors.py` |
+| 16 | Table 11, Figure 8 | `06_information_content/incremental_correlation.py` |
+| 17 | Table 12 | `06_information_content/industry_factors.py` |
+| 18 | Table 13 | `06_information_content/incremental_predictability.py` |
+| 19 | Figure 7; Figures B.9, B.10, F.13–F.16 | `06_information_content/factor_loadings_plot.py` |
+| 20 | Table G.27 | `06_information_content/standalone_predictors.py` |
+| 21 | Tables 14, 15 | `07_extensions/component_factors.py` |
+| 22 | Table 16 | `07_extensions/partial_variance_factors.py` |
+| 23 | Figure 3 | `02_data_description/sector_composition_plot.py` |
+| 24 | Figures E.11, E.12 | `07_extensions/component_factor_counts.py` |
+| 25 | Tables C.19–C.22, D.23 | `07_extensions/component_robustness.py` |
+| 26 | Tables F.24–F.26 | `07_extensions/component_summary_statistics.py` |
 
 ## Licence
 

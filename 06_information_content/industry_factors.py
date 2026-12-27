@@ -1,66 +1,14 @@
-#!/usr/bin/env python
-# -*- coding: utf-8 -*-
-"""Table 12 — out-of-sample performance of industry factors (§5.1).
-
-The 332 stocks are grouped into 14 industries; each industry factor is the **cross-sectional equal-weighted average of
-the stock LVs within the industry**, added to HAR and evaluated out of sample. This gives an interpretable
-counterpart to the statistical factors: the finance factor is compared with VF1 and the oil factor with VF3.
-
-Industry factors are daily means of the stock LVs within each industry; they involve no estimated parameters and are computed once on the full sample.
-
-The full 2004–2016 sample is used, so the HAR benchmark is the one of Table 4.
-
-p-values are two-sided.
-
-The script also reports the correlation between the finance / oil industry factors and VF1 / VF3 quoted in §5.1.
-The "MSPE-adj" column is the mean of the Clark–West adjusted loss differential.
-
-Usage
------
-    python 06_information_content/industry_factors.py
-    python 06_information_content/industry_factors.py -H 22
-"""
-
-from __future__ import annotations
-
-import argparse
-import sys
+"""Table 12 and Section 5.1. Equally weighted log variance industry factors."""
 from pathlib import Path
+import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-
+from volfactor.results import write_table
 import pandas as pd
-
-from volfactor.evaluation import (
-    clark_west,
-    mspe_adjusted,
-    oos_r2,
-    significance_stars,
-)
-from volfactor.forecast import rolling_ols_forecast
 from volfactor.factors import extract_pca
-from volfactor.io import HAR_COLS, load_industry_map, load_panel, stock_columns
-from volfactor.paths import TABLES_DIR, ensure_output_dirs
-
-HORIZONS = (1, 5, 22)
-
-#: Row order of Table 12; keys are the names in industry_mapping.csv
-INDUSTRY_LABELS = {
-    "Oil and gas": "Oil",
-    "Finance": "Finance",
-    "Electricity": "Electricity",
-    "Technology": "Technology",
-    "Food": "Food",
-    "Manufacturing": "Manufacturing",
-    "Pharma & Chemicals": "Pharma & Chemicals",
-    "Primary manufacturing": "Primary manufacturing",
-    "Machinery": "Machinery",
-    "Health": "Health",
-    "Transportation": "Transportation",
-    "Trade": "Trade",
-    "Services": "Services",
-    "Mining": "Mining",
-}
+from volfactor.io import load_industry_map, load_panel, stock_columns
+from volfactor.panels import INDUSTRY_LABELS
+from volfactor.paths import TABLES_DIR
 
 
 def industry_groups(columns: list[str]) -> dict[str, list[str]]:
@@ -75,41 +23,6 @@ def industry_groups(columns: list[str]) -> dict[str, list[str]]:
         if cols:
             groups[industry] = cols
     return groups
-
-
-def run_horizon(horizon: int, window_years: int) -> pd.DataFrame:
-    """Out-of-sample performance of the 14 industry factors at one horizon."""
-    X, Y = load_panel(horizon=horizon)
-
-    benchmark = rolling_ols_forecast(X[HAR_COLS], Y, window_years, name="HAR")
-    actual = Y.reindex(benchmark.index)
-
-    rows = []
-    for industry, cols in industry_groups(list(X.columns)).items():
-        factor = X[cols].mean(axis=1).rename("industry_factor")
-        features = pd.concat([X[HAR_COLS], factor], axis=1)
-
-        pred = rolling_ols_forecast(features, Y, window_years, name="industry")
-
-        r2 = oos_r2(actual, pred, benchmark) * 100
-        adj = mspe_adjusted(actual, pred, benchmark)
-        cw, pval = clark_west(actual, pred, benchmark, two_sided=True)
-        label = INDUSTRY_LABELS[industry]
-
-        rows.append({
-            "horizon": horizon,
-            "industry": label,
-            "n_stocks": len(cols),
-            "oos_r2": r2,
-            "mspe_adj": adj,
-            "cw_stat": cw,
-            "cw_pvalue": pval,
-            "stars": significance_stars(pval),
-        })
-        print(f"    {label:<24s} n={len(cols):<3d} R2={r2:7.3f}"
-              f"{significance_stars(pval):<3s} MSPE-adj={adj:.3f} p={pval:.3f}")
-
-    return pd.DataFrame(rows)
 
 
 #: (industry, volatility factor) pairs whose correlation is reported in §5.1
@@ -135,30 +48,6 @@ def factor_correlations() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
-    ap.add_argument("-H", "--horizons", type=int, nargs="+", default=list(HORIZONS),
-                    choices=list(HORIZONS), help="forecast horizons in days, default 1 5 22")
-    ap.add_argument("-w", "--window", type=int, default=5, help="estimation window in years, default 5")
-    args = ap.parse_args()
-
-    ensure_output_dirs()
-    frames = []
-
-    for h in args.horizons:
-        print(f"\n=== horizon={h}d  industry factors " + "=" * 30)
-        frames.append(run_horizon(h, args.window))
-
-    path = TABLES_DIR / "table12_industry_factors.csv"
-    pd.concat(frames, ignore_index=True).to_csv(path, index=False)
-
-    corr_path = TABLES_DIR / "section5_industry_factor_correlations.csv"
-    factor_correlations().to_csv(corr_path, index=False)
-
-    print(f"\n-> {path}\n-> {corr_path}")
-
-
 if __name__ == "__main__":
-    main()
+    write_table('table12_industry_factors', ['industry'], list(INDUSTRY_LABELS.values()))
+    factor_correlations().to_csv(TABLES_DIR/'section5_industry_factor_correlations.csv', index=False)

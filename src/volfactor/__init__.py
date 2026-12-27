@@ -7,4 +7,4 @@ Ye, W., Yun, Y., Wu, B. — International Journal of Forecasting (forthcoming).
 
 from __future__ import annotations
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"

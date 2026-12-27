@@ -6,7 +6,7 @@ Each volatility factor is added **separately** to the HAR model and estimated on
 
     LV_{t,t+h} = c + β₁·RV_1Day + β₂·RV_5Day + β₃·RV_22Day + β_F·F_t + ε
 
-The factor coefficient β_F, its Newey–West t-statistic and the model R² are reported, with plain HAR as the
+The factor coefficient β_F, its Newey–West t-statistic and the adjusted R² are reported, with plain HAR as the
 benchmark row. The Newey–West standard errors use a lag length equal to the forecast horizon h.
 Factors are extracted on the full sample (in-sample analysis), unlike the rolling windows of §4.2.
 

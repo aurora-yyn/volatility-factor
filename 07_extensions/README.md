@@ -14,13 +14,10 @@ Run from the repository root:
 
 ```bash
 python 07_extensions/component_factors.py
-python 07_extensions/partial_variance_factors.py --jobs 4
-python 07_extensions/component_robustness.py --jobs 4
+python 07_extensions/partial_variance_factors.py
+python 07_extensions/component_robustness.py
 python 07_extensions/component_factor_counts.py
 python 07_extensions/component_summary_statistics.py
 ```
 
-`partial_variance_factors.py` and `component_robustness.py` run 15 and 27 rolling-forecast combinations;
-`--jobs` sets the number of parallel processes (default 1).
-
-Results are written to `outputs/tables/` and `outputs/figures/`.
+Rolling forecasts are supplied in `outputs/predictions/`. Rebuild them with step 1 of the root runner if needed.
